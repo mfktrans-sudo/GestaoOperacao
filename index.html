@@ -7880,7 +7880,7 @@
                             { n: fmtNumEnvio(indicadores.cubagemTotal, 2), l: 'Total Cubagem', bg: 'linear-gradient(135deg,#34d399 0%,#16a34a 55%,#166534 100%)', bd: '#86efac', ic: POSTER_ICONS.green }
                         ];
                         const cols = [
-                            ['📅', 'Data', 108], ['⚙️', 'Operação', 230], ['', 'NF', 50], ['📦', 'Volume', 70], ['🧊', 'Cubagem', 80],
+                            ['📅', 'Data', 108], ['⚙️', 'Operação', 230], ['🚛', 'Placa', 90], ['', 'NF', 50], ['📦', 'Volume', 70], ['🧊', 'Cubagem', 80],
                             ['🏁', 'Fim de Conf.', 92], ['🤝', 'Romaneio Entregue', 112], ['📋', 'Término de Carregamento', 122], ['🚚', 'Meta', 66],
                             ['🕒', 'Conferentes', 108], ['🏢', 'Doca', 58], ['🪑', 'Mesa LV', 100], ['ℹ️', 'Status', 66]
                         ];
@@ -7919,6 +7919,7 @@
                                                 <tr key={op.id || i} style={{ background: i % 2 ? 'rgba(18,48,130,.45)' : 'rgba(8,28,88,.55)' }}>
                                                     <td style={cel}>{formatarData(op.data)}</td>
                                                     <td style={{ ...cel, fontWeight: 700 }}>{op.operacao}</td>
+                                                    <td style={{ ...cel, fontWeight: 700, whiteSpace: 'nowrap', letterSpacing: '.5px' }}>{op.placa || '—'}</td>
                                                     <td style={{ ...cel, fontWeight: 700 }}>{op.nf || 0}</td>
                                                     <td style={cel}>{op.vol || 0}</td>
                                                     <td style={cel}>{cubFmt(op.cubagem)}</td>
@@ -8941,6 +8942,7 @@
                                     <tr>
                                         <th className="px-4 py-2 text-left text-sm font-bold">Data</th>
                                         <th className="px-4 py-2 text-left text-sm font-bold">Operação</th>
+                                        <th className="px-4 py-2 text-left text-sm font-bold">🚛 Placa</th>
                                         <th className="px-4 py-2 text-left text-sm font-bold">NF</th>
                                         <th className="px-4 py-2 text-left text-sm font-bold">Volume</th>
                                         <th className="px-4 py-2 text-left text-sm font-bold">Cubagem</th>
@@ -8957,7 +8959,7 @@
                                 <tbody>
                                     {operacoesFiltradas.length === 0 ? (
                                         <tr>
-                                            <td colSpan="13" className="text-center py-8 text-gray-500">
+                                            <td colSpan="14" className="text-center py-8 text-gray-500">
                                                 Nenhum dado encontrado com os filtros selecionados
                                             </td>
                                         </tr>
@@ -8966,6 +8968,7 @@
                                             <tr key={idx} className="border-b hover:bg-gray-50">
                                                 <td className="px-4 py-2 text-sm">{formatarData(op.data)}</td>
                                                 <td className="px-4 py-2 text-sm font-medium">{op.operacao}</td>
+                                                <td className="px-4 py-2 text-sm font-medium" style={{whiteSpace:'nowrap'}}>{op.placa || <span style={{color:'#94a3b8'}}>—</span>}</td>
                                                 <td className="px-4 py-2 text-sm">{op.nf}</td>
                                                 <td className="px-4 py-2 text-sm">{op.vol}</td>
                                                 <td className="px-4 py-2 text-sm">{(Math.round((parseFloat(op.cubagem)||0)*100)/100).toFixed(2)}</td>
@@ -9706,6 +9709,7 @@
             const [formData, setFormData] = useState({
                 data: _hojeCad,
                 operacao: '',
+                placa: '',
                 nf: '',
                 vol: '',
                 cubagem: '',
@@ -9830,6 +9834,7 @@
                     cubagem: cubagemFinal,
                     conferentes: formData.conferentes || '',
                     doca: formData.doca || '',
+                    placa: (formData.placa || '').toUpperCase().trim(),
                     mesaLV: formData.mesaLV || '',
                     meta: meta,
                     status: calcularStatus(meta, formData.termino),
@@ -9846,6 +9851,7 @@
                 setFormData({
                     data: _hojeR,
                     operacao: '',
+                    placa: '',
                     nf: '',
                     vol: '',
                     cubagem: '',
@@ -9909,6 +9915,21 @@
                                         <option key={idx} value={op.nome}>{op.nome}</option>
                                     ))}
                                 </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-bold mb-2">🚛 Placa do Veículo</label>
+                                <input
+                                    type="text"
+                                    name="placa"
+                                    value={formData.placa || ''}
+                                    onChange={(e) => { const val = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); setFormData(prev => ({ ...prev, placa: val })); }}
+                                    maxLength={8}
+                                    className="w-full p-3 border-2 border-gray-300 rounded-lg focus:border-purple-500 focus:outline-none"
+                                    placeholder="ABC1D23"
+                                    autoComplete="off"
+                                    style={{textTransform:'uppercase'}}
+                                />
                             </div>
 
                             <div className="md:col-span-2">
@@ -10281,6 +10302,7 @@
                                 <tr>
                                     <th className="px-4 py-3 text-left">Data</th>
                                     <th className="px-4 py-3 text-left">Operação</th>
+                                    <th className="px-4 py-3 text-left">🚛 Placa</th>
                                     <th className="px-4 py-3 text-left">NF</th>
                                     <th className="px-4 py-3 text-left">Vol</th>
                                     <th className="px-4 py-3 text-left">Cubagem</th>
@@ -10297,7 +10319,7 @@
                             <tbody>
                                 {operacoesFiltradas.length === 0 ? (
                                     <tr>
-                                        <td colSpan="13" className="text-center py-8 text-gray-500">
+                                        <td colSpan="14" className="text-center py-8 text-gray-500">
                                             Nenhuma operação encontrada
                                         </td>
                                     </tr>
@@ -10307,6 +10329,7 @@
                                             <tr className={`border-b editable-row${editando === op.id ? ' bg-blue-50' : ' hover:bg-gray-50'}`}>
                                                 <td className="px-4 py-3">{formatarData(op.data)}</td>
                                                 <td className="px-4 py-3 font-medium">{op.operacao}{op.otimizada && <span title="Carga Compartilhada — múltiplos destinos" style={{marginLeft:6,background:'#ede9fe',color:'#6d28d9',padding:'1px 8px',borderRadius:10,fontSize:10,fontWeight:800}}>🔗 Compartilhada</span>}</td>
+                                                <td className="px-4 py-3" style={{whiteSpace:'nowrap',fontWeight:600}}>{op.placa || <span style={{color:'#94a3b8'}}>—</span>}</td>
                                                 <td className="px-4 py-3">{op.nf}</td>
                                                 <td className="px-4 py-3">{op.vol}</td>
                                                 <td className="px-4 py-3">{(Math.round((parseFloat(op.cubagem)||0)*100)/100).toFixed(2)}</td>
@@ -10365,7 +10388,7 @@
                                             </tr>
                                             {editando === op.id && (
                                                 <tr>
-                                                    <td colSpan="13" style={{padding:'0',background:'#f0f4ff',borderBottom:'2px solid #667eea'}}>
+                                                    <td colSpan="14" style={{padding:'0',background:'#f0f4ff',borderBottom:'2px solid #667eea'}}>
                                                         <div style={{padding:'18px 20px',borderLeft:'4px solid #667eea'}}>
                                                             <div style={{fontWeight:'800',fontSize:'13px',color:'#667eea',marginBottom:'14px'}}>✏️ Editando: {dadosEdicao.operacao}{dadosEdicao.otimizada && <span style={{marginLeft:6,background:'#ede9fe',color:'#6d28d9',padding:'1px 8px',borderRadius:10,fontSize:10,fontWeight:800}}>🔗 Compartilhada</span>}</div>
                                                             <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(160px,1fr))',gap:'10px',marginBottom:'12px'}}>
@@ -10376,6 +10399,10 @@
                                                                 <div>
                                                                     <label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'#6b7280',marginBottom:'4px',textTransform:'uppercase'}}>Operação</label>
                                                                     <input type="text" value={dadosEdicao.operacao} onChange={(e) => handleChange('operacao', e.target.value)} className="w-full p-2 border rounded input-edit" />
+                                                                </div>
+                                                                <div>
+                                                                    <label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'#6b7280',marginBottom:'4px',textTransform:'uppercase'}}>🚛 Placa</label>
+                                                                    <input type="text" value={dadosEdicao.placa || ''} onChange={(e) => handleChange('placa', e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))} maxLength={8} placeholder="ABC1D23" autoComplete="off" className="w-full p-2 border rounded input-edit" style={{textTransform:'uppercase'}} />
                                                                 </div>
                                                                 {!dadosEdicao.otimizada && (
                                                                 <>
