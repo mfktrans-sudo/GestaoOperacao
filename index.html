@@ -4666,6 +4666,247 @@
             );
         }
 
+        // ========== TORRE — HORÁRIOS DO PROCESSO (Separação/Conferência → Romaneio → Carregamento) ==========
+        // Somente leitura: usa os horários já registrados em cada carga (op.inicio, op.romaneio, op.termino)
+        // e segue os filtros da Torre. Não grava nem altera nenhum dado.
+        const THP_ETAPAS = {
+            completo:   { l: 'Processo completo',        bg: '#d1fae5', c: '#065f46' },
+            carregando: { l: 'Em carregamento',          bg: '#dbeafe', c: '#1e40af' },
+            romaneio:   { l: 'Aguardando romaneio',      bg: '#e0e7ff', c: '#3730a3' },
+            separacao:  { l: 'Em separação/conferência', bg: '#fef3c7', c: '#92400e' },
+            revisar:    { l: 'Revisar horários',         bg: '#ffedd5', c: '#9a3412' },
+            cancelada:  { l: 'Cancelada',                bg: '#fee2e2', c: '#991b1b' }
+        };
+
+        const thpMontarLinha = (o, normalizarNome) => {
+            const i = tarToMin(o.inicio), r = tarToMin(o.romaneio), t = tarToMin(o.termino);
+            const dif = (a, b) => (a !== null && b !== null && b - a >= 0) ? b - a : null;
+            const foraDeOrdem = (i !== null && r !== null && r < i) || (r !== null && t !== null && t < r) || (i !== null && t !== null && t < i);
+            const faltando = [i === null ? 'Fim de Conf.' : null, r === null ? 'Romaneio Entregue' : null, t === null ? 'Término de Carregamento' : null].filter(Boolean);
+            let etapa;
+            if (o.cargaCancelada) etapa = 'cancelada';
+            else if (foraDeOrdem) etapa = 'revisar';
+            else if (!faltando.length) etapa = 'completo';
+            else if (t !== null) etapa = 'revisar';
+            else if (r !== null) etapa = i !== null ? 'carregando' : 'revisar';
+            else if (i !== null) etapa = 'romaneio';
+            else etapa = 'separacao';
+            const obs = [];
+            if (o.cargaCancelada) obs.push('Carga cancelada' + (o.motivoCancelamento ? ': ' + o.motivoCancelamento : ''));
+            else {
+                if (foraDeOrdem) obs.push('Horários fora de ordem (conferir digitação ou virada de dia)');
+                if (faltando.length) obs.push('Sem horário: ' + faltando.join(', '));
+            }
+            const nomeOrig = (o.operacao || '').trim();
+            const base = normalizarNome(nomeOrig);
+            return {
+                data: o.data || '', operacao: base, veiculo: nomeOrig !== base ? nomeOrig.replace(base, '').trim() : '',
+                destinos: Array.isArray(o.destinos) && o.otimizada ? o.destinos.map(d => d.nome).filter(Boolean).join(' + ') : '',
+                placa: o.placa || '', doca: o.doca || '', conferentes: o.conferentes || '',
+                vol: Number(o.vol) || 0, nf: Number(o.nf) || 0, cub: parseFloat(o.cubagem || 0) || 0,
+                inicio: o.inicio || '', romaneio: o.romaneio || '', termino: o.termino || '', meta: o.meta || '',
+                iMin: i, rMin: r, tMin: t, d1: dif(i, r), d2: dif(r, t),
+                total: foraDeOrdem ? null : dif(i, t),
+                etapa, foraDeOrdem, obs: obs.join(' · '),
+                status: o.cargaCancelada ? 'Cancelada' : o.status === 'verde' ? 'No Prazo' : o.status === 'vermelho' ? 'Crítico' : 'Atenção'
+            };
+        };
+
+        const thpResumir = (linhas) => {
+            const val = k => linhas.map(l => l[k]).filter(v => v !== null);
+            const qtd = e => linhas.filter(l => l.etapa === e).length;
+            // Horário médio ignora canceladas e cargas com horários fora de ordem (ex.: virada de dia), que distorceriam a média
+            const base = linhas.filter(l => l.etapa !== 'cancelada' && !l.foraDeOrdem);
+            const hor = k => base.map(l => l[k]).filter(v => v !== null);
+            return {
+                iQtd: hor('iMin').length, rQtd: hor('rMin').length, tQtd: hor('tMin').length,
+                cargas: linhas.length, completo: qtd('completo'), carregando: qtd('carregando'), romaneio: qtd('romaneio'),
+                separacao: qtd('separacao'), revisar: qtd('revisar'), cancelada: qtd('cancelada'),
+                iMed: tarMean(hor('iMin')), rMed: tarMean(hor('rMin')), tMed: tarMean(hor('tMin')),
+                d1Med: tarMean(val('d1')), d2Med: tarMean(val('d2')), totMed: tarMean(val('total')),
+                totMax: val('total').length ? Math.max(...val('total')) : null,
+                noPrazo: linhas.filter(l => l.status === 'No Prazo').length
+            };
+        };
+
+        const thpHora = (m) => { if (m === null || m === undefined || isNaN(m)) return '—'; const r = Math.round(m); return String(Math.floor(r/60)).padStart(2,'0') + ':' + String(r%60).padStart(2,'0'); };
+        const thpDataBR = (s) => { if (!s) return ''; const [y,m,d] = s.split('-'); return d + '/' + m + '/' + y; };
+
+        const thpGerarArquivo = (linhas, info) => {
+            // Datas, horários e durações vão como valores do Excel (permitem somar, filtrar e montar tabela dinâmica)
+            const dataX = s => { const p = String(s || '').split('-').map(Number); return (p.length === 3 && p.every(n => !isNaN(n))) ? { t: 'n', v: (Date.UTC(p[0], p[1]-1, p[2]) - Date.UTC(1899, 11, 30)) / 86400000, z: 'dd/mm/yyyy' } : (s || ''); };
+            const horaX = m => (m === null || m === undefined) ? '' : { t: 'n', v: Math.round(m) / 1440, z: 'hh:mm' };
+            const durX  = m => (m === null || m === undefined) ? '' : { t: 'n', v: Math.round(m) / 1440, z: '[h]:mm' };
+            const montarAba = (cab, corpo, larguras) => {
+                const ws = XLSX.utils.aoa_to_sheet([cab, ...corpo]);
+                ws['!cols'] = larguras.map(w => ({ wch: w }));
+                ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: corpo.length, c: cab.length - 1 } }) };
+                return ws;
+            };
+
+            const ordenadas = [...linhas].sort((a,b) => a.data.localeCompare(b.data) || (a.iMin === null ? 9999 : a.iMin) - (b.iMin === null ? 9999 : b.iMin) || a.operacao.localeCompare(b.operacao));
+
+            const wsDet = montarAba(
+                ['Data','Operação','Veículo/Sufixo','Destinos','Placa','Doca','Conferentes','Volume','NFs','Cubagem m³',
+                 'Fim Separação/Conf.','Romaneio Entregue','Término de Carregamento','Meta',
+                 'Tempo Conf. → Romaneio','Tempo Romaneio → Término','Tempo Total (Conf. → Término)',
+                 'Conf. → Romaneio (min)','Romaneio → Término (min)','Total (min)','Etapa do Processo','Status','Observação'],
+                ordenadas.map(l => [dataX(l.data), l.operacao, l.veiculo, l.destinos, l.placa, l.doca, l.conferentes, l.vol, l.nf, l.cub,
+                    horaX(l.iMin), horaX(l.rMin), horaX(l.tMin), l.meta,
+                    durX(l.d1), durX(l.d2), durX(l.total),
+                    l.d1 === null ? '' : l.d1, l.d2 === null ? '' : l.d2, l.total === null ? '' : l.total,
+                    THP_ETAPAS[l.etapa].l, l.status, l.obs]),
+                [12,22,14,28,11,8,24,9,7,11,19,18,23,7,22,24,28,22,24,11,25,10,55]
+            );
+
+            const cabRes = ['Cargas','Completas','Em carregamento','Aguardando romaneio','Em separação/conf.','Revisar horários','Canceladas','No Prazo',
+                'Horário médio Fim Sep./Conf.','Horário médio Romaneio','Horário médio Término','Média Conf. → Romaneio','Média Romaneio → Término','Média Total','Maior Total'];
+            const colRes = s => [s.cargas, s.completo, s.carregando, s.romaneio, s.separacao, s.revisar, s.cancelada, s.noPrazo,
+                horaX(s.iMed), horaX(s.rMed), horaX(s.tMed), durX(s.d1Med), durX(s.d2Med), durX(s.totMed), durX(s.totMax)];
+            const largRes = [8,11,17,21,19,17,11,10,29,24,23,24,26,13,12];
+            const agrupar = chave => { const m = {}; ordenadas.forEach(l => { (m[l[chave]] = m[l[chave]] || []).push(l); }); return Object.keys(m).sort().map(k => [k, thpResumir(m[k])]); };
+
+            const wsOp  = montarAba(['Operação', ...cabRes], agrupar('operacao').map(([k,s]) => [k, ...colRes(s)]), [22, ...largRes]);
+            const wsDia = montarAba(['Data', ...cabRes], agrupar('data').map(([k,s]) => [dataX(k), ...colRes(s)]), [12, ...largRes]);
+
+            const g = thpResumir(linhas);
+            const wsGeral = XLSX.utils.aoa_to_sheet([
+                ['Horários do Processo — Torre de Controle'],
+                ['Período', info.periodo],
+                ['Operações', info.operacoes],
+                ['Gerado em', new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })],
+                [],
+                ['Indicador', 'Valor'],
+                ...cabRes.map((c, i) => [c, colRes(g)[i]]),
+                [],
+                ['Observação: as médias de tempo consideram apenas cargas com os dois horários preenchidos e em ordem.'],
+                ['Os horários médios não incluem cargas canceladas nem cargas com horários fora de ordem.']
+            ]);
+            wsGeral['!cols'] = [{ wch: 34 }, { wch: 34 }];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, wsGeral, 'Resumo Geral');
+            XLSX.utils.book_append_sheet(wb, wsDet, 'Horários por Carga');
+            XLSX.utils.book_append_sheet(wb, wsOp, 'Por Operação');
+            XLSX.utils.book_append_sheet(wb, wsDia, 'Por Dia');
+            XLSX.writeFile(wb, info.arquivo);
+        };
+
+        function TorreHorariosProcesso({ opsFiltradas, normalizarNome, dataIni, dataFim, opFiltroLabel }) {
+            const [filtroEtapa, setFiltroEtapa] = useState('todas');
+            const linhas = useMemo(() => (opsFiltradas || []).map(o => thpMontarLinha(o, normalizarNome)), [opsFiltradas]);
+            const s = useMemo(() => thpResumir(linhas), [linhas]);
+            const visiveis = useMemo(() => linhas
+                .filter(l => filtroEtapa === 'todas' || l.etapa === filtroEtapa)
+                .sort((a,b) => b.data.localeCompare(a.data) || (a.iMin === null ? 9999 : a.iMin) - (b.iMin === null ? 9999 : b.iMin)), [linhas, filtroEtapa]);
+            const LIMITE = 200;
+            const PURPLE = '#7c3aed';
+            const validas = s.cargas - s.cancelada;
+            const pct = validas > 0 ? (s.completo / validas * 100) : 0;
+
+            const gerar = () => {
+                if (!linhas.length) { alert('⚠️ Nenhuma carga no filtro atual para gerar o arquivo.'); return; }
+                const periodo = (dataIni && dataFim) ? thpDataBR(dataIni) + ' a ' + thpDataBR(dataFim) : 'Todo o histórico';
+                const sufOp = opFiltroLabel === 'TODAS' ? '' : '_' + opFiltroLabel.replace(/[^a-zA-Z0-9]/g, '_');
+                thpGerarArquivo(linhas, { periodo, operacoes: opFiltroLabel, arquivo: 'Horarios_Processo' + (dataIni && dataFim ? '_' + dataIni + '_a_' + dataFim : '') + sufOp + '.xlsx' });
+            };
+
+            const th = { background: 'linear-gradient(135deg,#04234a,#0a6fd6)', color: '#fff', padding: '8px 10px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', whiteSpace: 'nowrap', position: 'sticky', top: 0 };
+            const td = { padding: '7px 10px', borderBottom: '1px solid #f3f0ff', color: '#374151', fontSize: 12, whiteSpace: 'nowrap' };
+            const marcos = [
+                { ic: '📦', l: 'Fim da Separação / Conf.', h: s.iMed, c: '#10b981', n: s.iQtd },
+                { ic: '📄', l: 'Romaneio Entregue',        h: s.rMed, c: '#3b82f6', n: s.rQtd },
+                { ic: '🚚', l: 'Término de Carregamento',  h: s.tMed, c: '#f59e0b', n: s.tQtd }
+            ];
+            const intervalos = [{ l: 'Conf. → Romaneio', v: s.d1Med }, { l: 'Romaneio → Término', v: s.d2Med }];
+            const chips = [['todas', 'Todas', s.cargas], ...Object.keys(THP_ETAPAS).map(k => [k, THP_ETAPAS[k].l, s[k]])];
+
+            return (
+                <div style={{background:'#fff',borderRadius:14,padding:20,border:'1.5px solid #ede9fe',marginBottom:14}}>
+                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:10,marginBottom:14}}>
+                        <div>
+                            <div style={{fontSize:13,fontWeight:800,color:PURPLE,textTransform:'uppercase',letterSpacing:'0.08em'}}>🕒 Horários do Processo — Separação → Romaneio → Carregamento</div>
+                            <div style={{fontSize:11,color:'#6b7280',marginTop:2}}>Horários médios e tempos entre etapas · segue os filtros da Torre</div>
+                        </div>
+                        <button onClick={gerar} style={{padding:'9px 18px',borderRadius:20,fontSize:12,fontWeight:800,border:'none',background:PURPLE,color:'#fff',cursor:'pointer',whiteSpace:'nowrap'}}>
+                            📥 Gerar Arquivo de Horários
+                        </button>
+                    </div>
+
+                    <div style={{display:'flex',alignItems:'stretch',flexWrap:'wrap',gap:8,marginBottom:12}}>
+                        {marcos.map((m, i) => (
+                            <React.Fragment key={m.l}>
+                                {i > 0 && (
+                                    <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minWidth:110,flex:'0 1 130px'}}>
+                                        <div style={{fontSize:15,fontWeight:900,color:PURPLE}}>{tarFmt(intervalos[i-1].v)}</div>
+                                        <div style={{fontSize:18,color:'#a78bfa',lineHeight:1}}>⟶</div>
+                                        <div style={{fontSize:10,color:'#9ca3af',fontWeight:700,textTransform:'uppercase',textAlign:'center'}}>{intervalos[i-1].l}</div>
+                                    </div>
+                                )}
+                                <div style={{flex:'1 1 160px',border:'1.5px solid #ede9fe',borderTop:'3px solid ' + m.c,borderRadius:12,padding:'12px 14px',textAlign:'center'}}>
+                                    <div style={{fontSize:11,color:'#6b7280',fontWeight:700,textTransform:'uppercase'}}>{m.ic} {m.l}</div>
+                                    <div style={{fontSize:28,fontWeight:900,color:m.c,marginTop:4}}>{thpHora(m.h)}</div>
+                                    <div style={{fontSize:11,color:'#9ca3af'}}>horário médio · {m.n} carga(s)</div>
+                                </div>
+                            </React.Fragment>
+                        ))}
+                    </div>
+
+                    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:10,marginBottom:12}}>
+                        {[
+                            {l:'Tempo total médio', v:tarFmt(s.totMed), sub:'Conf. → Término'},
+                            {l:'Maior tempo total', v:tarFmt(s.totMax), sub:'no filtro atual'},
+                            {l:'Processo completo', v:pct.toFixed(1)+'%', sub:s.completo+' de '+validas+' carga(s) não canceladas'},
+                            {l:'Pendentes', v:s.separacao + s.romaneio + s.carregando, sub:'com etapa ainda em aberto'}
+                        ].map(c => (
+                            <div key={c.l} className="torre-minicard">
+                                <div style={{fontSize:10,color:'#9ca3af',fontWeight:700,textTransform:'uppercase'}}>{c.l}</div>
+                                <div style={{fontSize:20,fontWeight:900,color:'#4c1d95'}}>{c.v}</div>
+                                <div style={{fontSize:11,color:'#6b7280'}}>{c.sub}</div>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
+                        {chips.map(([k, l, n]) => (
+                            <button key={k} onClick={() => setFiltroEtapa(k)}
+                                style={{padding:'5px 12px',borderRadius:20,fontSize:11,fontWeight:700,cursor:'pointer',border:'1.5px solid ' + (filtroEtapa === k ? PURPLE : '#ddd6fe'),background:filtroEtapa === k ? PURPLE : '#fff',color:filtroEtapa === k ? '#fff' : PURPLE}}>
+                                {l} ({n})
+                            </button>
+                        ))}
+                    </div>
+
+                    {!visiveis.length ? (
+                        <div style={{textAlign:'center',padding:30,color:'#94a3b8',fontSize:13}}>📭 Nenhuma carga nesta situação.</div>
+                    ) : (
+                        <div className="torre-scrl" style={{overflow:'auto',maxHeight:380}}>
+                            <table style={{width:'100%',borderCollapse:'separate',borderSpacing:0}}>
+                                <thead><tr>{['Data','Operação','Placa','Doca','Fim Sep./Conf.','Romaneio','Término','Conf. → Rom.','Rom. → Térm.','Total','Etapa'].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+                                <tbody>
+                                    {visiveis.slice(0, LIMITE).map((l, i) => (
+                                        <tr key={i} title={l.obs || undefined}>
+                                            <td style={td}>{thpDataBR(l.data)}</td>
+                                            <td style={{...td,fontWeight:700}}>{l.operacao}{l.veiculo ? ' · ' + l.veiculo : ''}</td>
+                                            <td style={td}>{l.placa || '—'}</td>
+                                            <td style={td}>{l.doca || '—'}</td>
+                                            <td style={td}>{l.inicio || '—'}</td>
+                                            <td style={td}>{l.romaneio || '—'}</td>
+                                            <td style={td}>{l.termino || '—'}</td>
+                                            <td style={td}>{tarFmt(l.d1)}</td>
+                                            <td style={td}>{tarFmt(l.d2)}</td>
+                                            <td style={{...td,fontWeight:800,color:'#4c1d95'}}>{tarFmt(l.total)}</td>
+                                            <td style={td}><span className="torre-pill" style={{background:THP_ETAPAS[l.etapa].bg,color:THP_ETAPAS[l.etapa].c}}>{THP_ETAPAS[l.etapa].l}</span></td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                    {visiveis.length > LIMITE && <div style={{fontSize:11,color:'#6b7280',marginTop:8}}>Mostrando {LIMITE} de {visiveis.length} cargas. O arquivo gerado contém todas.</div>}
+                </div>
+            );
+        }
+
         // ========== TORRE — ANÁLISE DO TEMPO DE ROMANEIO (Fim de Conf. → Romaneio Entregue) ==========
         const tarToMin = (t) => { if (!t) return null; const p = String(t).split(':').map(Number); return (p.length < 2 || isNaN(p[0]) || isNaN(p[1])) ? null : p[0]*60 + p[1]; };
         const tarFmt = (v) => { if (v === null || v === undefined || isNaN(v)) return '—'; const r = Math.round(v); return r < 60 ? r + ' min' : Math.floor(r/60) + 'h' + String(r%60).padStart(2,'0'); };
@@ -5714,6 +5955,9 @@
 
                 {/* ══ ANÁLISE DO TEMPO DE ROMANEIO (ADM) ══ */}
                 <TorreAnaliseRomaneio opsFiltradas={opsFiltradas} normalizarNome={normalizarNome} />
+
+                {/* ══ HORÁRIOS DO PROCESSO ══ */}
+                <TorreHorariosProcesso opsFiltradas={opsFiltradas} normalizarNome={normalizarNome} dataIni={dataIni} dataFim={dataFim} opFiltroLabel={opFiltroLabel} />
 
                 {/* ══ ROW: STATUS + DONUT + HOJE ══ */}
                 <div style={{display:'grid',gridTemplateColumns:'1fr 220px 220px',gap:12,marginBottom:14}}>
