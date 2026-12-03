@@ -4699,7 +4699,21 @@
             }
             const nomeOrig = (o.operacao || '').trim();
             const base = normalizarNome(nomeOrig);
+            // Destinos da carga: em carga compartilhada cada destino é listado (nomes normalizados e somados);
+            // nas demais, o destino é a própria operação.
+            const destMap = {};
+            if (Array.isArray(o.destinos) && o.otimizada) {
+                o.destinos.forEach(d => {
+                    const n = normalizarNome(d && d.nome);
+                    if (!d || !d.nome || n === '—') return;
+                    const x = destMap[n] || (destMap[n] = { nome: n, nf: 0, vol: 0, cub: 0 });
+                    x.nf += Number(d.nf) || 0; x.vol += Number(d.vol) || 0; x.cub += parseFloat(String(d.cubagem || 0).replace(',', '.')) || 0;
+                });
+            }
+            let destList = Object.values(destMap);
+            if (!destList.length) destList = [{ nome: base, nf: Number(o.nf) || 0, vol: Number(o.vol) || 0, cub: parseFloat(o.cubagem || 0) || 0 }];
             return {
+                destList, compartilhada: destList.length > 1,
                 data: o.data || '', operacao: base, veiculo: nomeOrig !== base ? nomeOrig.replace(base, '').trim() : '',
                 destinos: Array.isArray(o.destinos) && o.otimizada ? o.destinos.map(d => d.nome).filter(Boolean).join(' + ') : '',
                 placa: o.placa || '', doca: o.doca || '', conferentes: o.conferentes || '',
@@ -4769,6 +4783,52 @@
             const wsOp  = montarAba(['Operação', ...cabRes], agrupar('operacao').map(([k,s]) => [k, ...colRes(s)]), [22, ...largRes]);
             const wsDia = montarAba(['Data', ...cabRes], agrupar('data').map(([k,s]) => [dataX(k), ...colRes(s)]), [12, ...largRes]);
 
+            // ── Contabilização por destino ──
+            // Cada destino recebe o tempo Romaneio Entregue → Término de Carregamento (e Conf. → Romaneio) das cargas em que aparece.
+            // Em carga compartilhada o tempo da carga é contado inteiro em cada destino dela.
+            const porDest = {};
+            ordenadas.forEach(l => (l.destList || []).forEach(d => { (porDest[d.nome] = porDest[d.nome] || []).push({ l, d }); }));
+            const destinosOrd = Object.keys(porDest).sort();
+            const somaMin = a => a.reduce((x, y) => x + y, 0);
+            const maxMin  = a => a.length ? Math.max(...a) : null;
+            const resumoDest = nome => {
+                const it = porDest[nome], ls = it.map(x => x.l), st = thpResumir(ls);
+                const v1 = ls.map(l => l.d1).filter(v => v !== null), v2 = ls.map(l => l.d2).filter(v => v !== null), vt = ls.map(l => l.total).filter(v => v !== null);
+                return [nome, ls.length, ls.filter(l => l.compartilhada).length,
+                    it.reduce((a, x) => a + x.d.vol, 0), it.reduce((a, x) => a + x.d.nf, 0), Math.round(it.reduce((a, x) => a + x.d.cub, 0) * 100) / 100,
+                    st.cancelada, st.noPrazo, st.revisar,
+                    horaX(st.iMed), horaX(st.rMed), horaX(st.tMed),
+                    v2.length, durX(st.d2Med), v2.length ? durX(somaMin(v2)) : '', durX(maxMin(v2)),
+                    v1.length, durX(st.d1Med), v1.length ? durX(somaMin(v1)) : '', durX(maxMin(v1)),
+                    vt.length, durX(st.totMed), vt.length ? durX(somaMin(vt)) : '', durX(maxMin(vt))];
+            };
+            const wsDest = montarAba(
+                ['Destino','Cargas','Cargas compartilhadas','Volume','NFs','Cubagem m³','Canceladas','No Prazo','Revisar horários',
+                 'Horário médio Fim Sep./Conf.','Horário médio Romaneio','Horário médio Término',
+                 'Cargas com Romaneio → Término','Média Romaneio → Término','Total Romaneio → Término (soma)','Maior Romaneio → Término',
+                 'Cargas com Conf. → Romaneio','Média Conf. → Romaneio','Total Conf. → Romaneio (soma)','Maior Conf. → Romaneio',
+                 'Cargas com Total','Média Total (Conf. → Término)','Total (soma Conf. → Término)','Maior Total'],
+                destinosOrd.map(resumoDest),
+                [24,8,13,9,7,11,11,10,15,19,17,18,20,22,27,22,20,22,26,21,15,24,26,12]
+            );
+            const linhasDest = [];
+            destinosOrd.forEach(nome => porDest[nome].forEach(({ l, d }) => {
+                const outros = (l.destList || []).filter(x => x.nome !== nome).map(x => x.nome).join(' + ');
+                linhasDest.push([nome, dataX(l.data), l.operacao, l.veiculo, l.compartilhada ? 'Sim' : 'Não', outros, l.placa, l.doca, l.conferentes, d.vol, d.nf, d.cub,
+                    horaX(l.iMin), horaX(l.rMin), horaX(l.tMin),
+                    durX(l.d2), durX(l.d1), durX(l.total),
+                    l.d2 === null ? '' : l.d2, l.d1 === null ? '' : l.d1, l.total === null ? '' : l.total,
+                    THP_ETAPAS[l.etapa].l, l.status, l.obs]);
+            }));
+            const wsDestDet = montarAba(
+                ['Destino','Data','Operação (carga)','Veículo/Sufixo','Carga compartilhada','Outros destinos da carga','Placa','Doca','Conferentes','Volume do destino','NFs do destino','Cubagem m³ do destino',
+                 'Fim Separação/Conf.','Romaneio Entregue','Término de Carregamento',
+                 'Tempo Romaneio → Término','Tempo Conf. → Romaneio','Tempo Total (Conf. → Término)',
+                 'Romaneio → Término (min)','Conf. → Romaneio (min)','Total (min)','Etapa do Processo','Status','Observação'],
+                linhasDest,
+                [24,12,22,14,13,28,11,8,24,13,12,16,19,18,23,24,22,28,24,22,11,25,10,55]
+            );
+
             const g = thpResumir(linhas);
             const wsGeral = XLSX.utils.aoa_to_sheet([
                 ['Horários do Processo — Torre de Controle'],
@@ -4780,7 +4840,8 @@
                 ...cabRes.map((c, i) => [c, colRes(g)[i]]),
                 [],
                 ['Observação: as médias de tempo consideram apenas cargas com os dois horários preenchidos e em ordem.'],
-                ['Os horários médios não incluem cargas canceladas nem cargas com horários fora de ordem.']
+                ['Os horários médios não incluem cargas canceladas nem cargas com horários fora de ordem.'],
+                ['Abas "Por Destino" e "Detalhe por Destino": em carga compartilhada, o tempo da carga é contado inteiro em cada destino dela; por isso a soma dos destinos pode superar o total geral.']
             ]);
             wsGeral['!cols'] = [{ wch: 34 }, { wch: 34 }];
 
@@ -4788,6 +4849,8 @@
             XLSX.utils.book_append_sheet(wb, wsGeral, 'Resumo Geral');
             XLSX.utils.book_append_sheet(wb, wsDet, 'Horários por Carga');
             XLSX.utils.book_append_sheet(wb, wsOp, 'Por Operação');
+            XLSX.utils.book_append_sheet(wb, wsDest, 'Por Destino');
+            XLSX.utils.book_append_sheet(wb, wsDestDet, 'Detalhe por Destino');
             XLSX.utils.book_append_sheet(wb, wsDia, 'Por Dia');
             XLSX.writeFile(wb, info.arquivo);
         };
