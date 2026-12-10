@@ -814,6 +814,13 @@
         .expst-img.sep img.b { animation: expstCrossB 6s ease-in-out infinite; }
         .expst-img.fim { height:118px; }
         .expst-img.fim img { max-height:118px; }
+        .expst-fimwrap { position:relative; height:118px; aspect-ratio:760/331; max-width:100%; filter: drop-shadow(0 6px 6px rgba(15,23,42,.22)); }
+        .expst-img.fim .expst-fimwrap img, .expst-fimwrap svg { position:absolute; inset:0; width:100%; height:100%; max-height:none; animation:none; filter:none; }
+        .expst-fimwrap .porta { animation: expstPorta 6s ease-in-out infinite; }
+        .expst-fimwrap .porta.esq { transform-origin:466px 200px; }
+        .expst-fimwrap .porta.dir { transform-origin:808px 200px; }
+        @keyframes expstPorta { 0%,15%{ transform:scaleX(.06); opacity:1; } 45%,92%{ transform:scaleX(1); opacity:1; } 96%{ transform:scaleX(1); opacity:0; } 100%{ transform:scaleX(.06); opacity:1; } }
+        @media (prefers-reduced-motion:reduce) { .expst-fimwrap .porta { animation:none; } }
         .expst-fim-ico { font-size:56px; line-height:1; animation: expstFimPop .7s ease-out; filter: drop-shadow(0 3px 5px rgba(22,163,74,.45)); }
 
         /* ===== TELA "OPERAÇÃO FINALIZADA" — imagem + carimbo finalizando a operação ===== */
@@ -2557,7 +2564,15 @@
             );
             if (etapa === 'rom') return <div className="expst-img rom"><img src={EXP_IMGS.romaneio} alt="Aguardando romaneio" /></div>;
             if (etapa === 'car') return <div className="expst-img car"><img src={EXP_IMGS.carregamento} alt="Carregamento" /></div>;
-            return <div className="expst-img fim"><img src={EXP_IMGS.fim} alt="Carga finalizada" /></div>;
+            return (
+                <div className="expst-img fim">
+                    <div className="expst-fimwrap">
+                        <img src={EXP_IMGS.fim} alt="Carga finalizada, portas do baú fechadas" />
+                        <svg viewBox="0 0 1489.6 648.8" preserveAspectRatio="none" aria-hidden="true"><g className="porta esq"><polygon points="466,52 636,67 636,355 466,355" fill="#c3cad3" stroke="#4b5563" strokeWidth="5" /><path d="M555 68V345" stroke="#6b7280" strokeWidth="6" /><path d="M533 255H559" stroke="#374151" strokeWidth="8" /><path d="M605 72V345" stroke="#6b7280" strokeWidth="6" /><path d="M583 255H609" stroke="#374151" strokeWidth="8" /><path d="M470 335H632" stroke="#dc2626" strokeWidth="11" strokeDasharray="26 12" /></g><g className="porta dir"><polygon points="636,67 808,82 808,355 636,355" fill="#c3cad3" stroke="#4b5563" strokeWidth="5" /><path d="M667 78V345" stroke="#6b7280" strokeWidth="6" /><path d="M645 255H671" stroke="#374151" strokeWidth="8" /><path d="M720 82V345" stroke="#6b7280" strokeWidth="6" /><path d="M698 255H724" stroke="#374151" strokeWidth="8" /><path d="M640 335H804" stroke="#dc2626" strokeWidth="11" strokeDasharray="26 12" /></g></svg>
+                        <img className="frente" src={EXP_IMGS.fim} alt="" style={{ clipPath: 'polygon(52.77% 30.83%,53.03% 26.97%,54.38% 24.97%,56.39% 24.97%,58.07% 27.74%,58.27% 31.60%,59.75% 34.68%,59.61% 36.37%,57.06% 35.76%,56.93% 41.31%,56.12% 44.39%,57.87% 46.55%,59.08% 43.62%,62.30% 43.62%,62.57% 45.62%,60.42% 55.18%,57.06% 59.34%,54.71% 60.11%,54.51% 66.28%,47.66% 66.28%,47.80% 50.09%,47.53% 46.24%,48.34% 40.38%,51.02% 37.61%,52.23% 36.37%,52.50% 33.14%)' }} />
+                    </div>
+                </div>
+            );
         }
 
         function ExpStatusAnim({ op }) {
