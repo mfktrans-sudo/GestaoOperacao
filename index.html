@@ -17770,10 +17770,11 @@
             const [soPendentes, setSoPendentes] = useState(false);
             const [abertas, setAbertas] = useState({});
             const [resp, setResp] = useState({});
+            const [previaSel, setPreviaSel] = useState('');
             const ref = () => window.__firebaseFns.doc(window.__firebaseDb, 'configuracoes', 'conferenciaPres_' + data);
 
             useEffect(() => {
-                setItens({}); setResp({}); setPrevia(null); setMsg(''); setAbertas({});
+                setItens({}); setResp({}); setPrevia(null); setPreviaSel(''); setMsg(''); setAbertas({});
                 return window.__firebaseFns.onSnapshot(ref(), s => { setItens((s.exists() && s.data().itens) || {}); setResp((s.exists() && s.data().responsaveis) || {}); }, e => setMsg('❌ Erro ao carregar: ' + e.message));
             }, [data]);
 
@@ -17790,7 +17791,7 @@
 
             const enviar = async (arquivo) => {
                 if (!arquivo) return;
-                setPrevia(null); setMsg('⏳ Lendo ' + arquivo.name + '...');
+                setPrevia(null); setPreviaSel(''); setMsg('⏳ Lendo ' + arquivo.name + '...');
                 try {
                     let lidos, aviso = '';
                     if (arquivo.type.startsWith('image/')) {
@@ -17854,12 +17855,24 @@
                     {previa && (
                         <div className="border-2 border-blue-300 rounded-xl p-3 mb-4">
                             <div className="mb-3">
-                                <button onClick={() => setPrevia([...previa, { ...previa[previa.length - 1], seq: '', pre: '', mesa: '', cd: '', nf: '', vol: '', cub: '', ...(cpPadrao(previa[previa.length - 1]) ? { valor: 0, cel: 0, clb: 0, outros: 0, tipo: '', ord: previa.length } : {}) }])} className="bg-gray-200 rounded-lg px-4 py-2 mr-2">+ Linha</button>
+                                <button onClick={() => { const base = previa.filter(x => x.grupo === previaSel).pop() || previa[previa.length - 1]; setPrevia([...previa, { ...base, seq: '', pre: '', mesa: '', cd: '', nf: '', vol: '', cub: '', ...(cpPadrao(base) ? { valor: 0, cel: 0, clb: 0, outros: 0, tipo: '', ord: previa.length } : {}) }]); }} className="bg-gray-200 rounded-lg px-4 py-2 mr-2">+ Linha</button>
                             <button onClick={confirmar} className="bg-green-600 text-white font-bold rounded-lg px-4 py-2 mr-2">Confirmar</button>
                             <button onClick={() => { setPrevia(null); setMsg(''); }} className="bg-gray-200 rounded-lg px-4 py-2">Cancelar</button>
                             </div>
+                            <div style={{ position: 'sticky', top: 0, zIndex: 30, background: '#fff', padding: '8px 0', borderBottom: '2px solid #e0f2fe', boxShadow: '0 4px 8px rgba(0,0,0,0.06)' }} className="flex flex-wrap gap-2 mb-3">
+                                {[...new Set(previa.map(i => i.grupo))].map(carga => {
+                                    const sel = previaSel === carga;
+                                    return (
+                                        <button key={carga} onClick={() => setPreviaSel(sel ? '' : carga)} className="font-bold rounded-lg px-3 py-2 text-sm"
+                                            style={{ background: sel ? '#0c4a6e' : '#e0f2fe', color: sel ? '#fff' : '#0c4a6e', border: sel ? '2px solid #f59e0b' : '2px solid transparent' }}>
+                                            🚚 {carga} · {previa.filter(i => i.grupo === carga).length} prés
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            {!previaSel && <p className="text-gray-500 font-semibold mb-3">👆 Escolha uma carga acima para conferir os dados antes de confirmar.</p>}
                             <div className="text-sm">
-                                {[...new Set(previa.map(i => i.grupo))].map(carga => (
+                                {[...new Set(previa.map(i => i.grupo))].filter(carga => carga === previaSel).map(carga => (
                                     <div key={carga} className="mb-4">
                                         <h3 className="font-bold rounded-lg px-3 py-2" style={{ background: '#0c4a6e', color: '#fff' }}>🚚 {carga}</h3>
                                         {[...new Set(previa.filter(i => i.grupo === carga).map(i => i.dk))].map(dk => (
