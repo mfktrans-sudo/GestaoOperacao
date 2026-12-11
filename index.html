@@ -2347,7 +2347,7 @@
                         <nav className="flex gap-2 mb-6 flex-wrap">
                             {(restritoAoFarolTP
                                 ? ['faroltp']
-                                : ['torre', 'dashboard', 'performance', 'graficos', 'capacidade', 'cadastrar', 'linhavermelha', 'expedicao', 'faroltp', 'comunicacoes', 'planejamento', 'rotatividade5s', 'editar', 'gerenciar', 'relatorios', 'upload', ...(isAdmin ? ['configuracoes'] : [])]
+                                : ['torre', 'dashboard', 'performance', 'graficos', 'capacidade', 'cadastrar', 'linhavermelha', 'conferenciapres', 'expedicao', 'faroltp', 'comunicacoes', 'planejamento', 'rotatividade5s', 'editar', 'gerenciar', 'relatorios', 'upload', ...(isAdmin ? ['configuracoes'] : [])]
                             ).filter(aba => !carregandoAcesso && (!abasPermitidas || abasPermitidas.includes(aba))).map(aba => (
                                 <button
                                     key={aba}
@@ -2376,6 +2376,7 @@
                                     {aba === 'capacidade' && <><span className="icon-bounce inline-block">👥</span> Capacidade</>}
                                     {aba === 'cadastrar' && <><span className="icon-bounce inline-block">➕</span> Cadastrar</>}
                                     {aba === 'linhavermelha' && <><span className="icon-pulse inline-block">🚦</span> Linha Vermelha</>}
+                                    {aba === 'conferenciapres' && <><span className="icon-pulse inline-block">✅</span> Conferência de Prés</>}
                                     {aba === 'expedicao' && <><span className="icon-pulse inline-block">📦</span> Controle de Expedição</>}
                                     {aba === 'faroltp' && <><span className="icon-pulse inline-block">🚦</span> Farol Operacional TP</>}
                                     {aba === 'faroltp' && farolAtrasos > 0 && (
@@ -2449,6 +2450,9 @@
                                     onAtualizar={handleAtualizarLinhaVermelha}
                                     onDeletar={handleDeletarLinhaVermelha}
                                 />
+                            )}
+                            {abaSelecionada === 'conferenciapres' && (
+                                <ConferenciaPres dataInicial={dataSelecionada} usuario={user && user.email} />
                             )}
                             {abaSelecionada === 'expedicao' && (
                                 <ControleExpedicao
@@ -12163,7 +12167,7 @@
             const ABAS_RESTRINGIVEIS = [
                 ['expedicao', '📦 Controle de Expedição'], ['torre', '🗼 Torre de Controle'], ['dashboard', '📊 Dashboard'],
                 ['performance', '🏆 Performance'], ['graficos', '📈 Gráficos'], ['capacidade', '👥 Capacidade'],
-                ['cadastrar', '➕ Cadastrar'], ['linhavermelha', '🚦 Linha Vermelha'], ['faroltp', '🚦 Farol Operacional TP'],
+                ['cadastrar', '➕ Cadastrar'], ['linhavermelha', '🚦 Linha Vermelha'], ['conferenciapres', '✅ Conferência de Prés'], ['faroltp', '🚦 Farol Operacional TP'],
                 ['comunicacoes', '💬 Comunicações'], ['planejamento', '🎯 Planejamento Operacional'], ['rotatividade5s', '🔄 Rotatividade 5S'],
                 ['editar', '✏️ Editar'], ['gerenciar', '🔧 Gerenciar Operações'], ['relatorios', '📋 Relatórios'], ['upload', '📤 Upload & Backup']
             ];
@@ -17677,6 +17681,177 @@
         // "Qtd Volumes" = quantidade livre de volumes da carga, sempre comecando em 0.
         // "Qtd Caveirao" = identificacao manual no formato N/Total (ex: 1/101), referente
         // a quantidade de caveirao que esta sendo enviado. Impressao gera folha A4 fiel ao modelo.
+        // ========== CONFERÊNCIA DE PRÉS ==========
+        const cpNum = v => typeof v === 'number' ? v : (parseFloat(String(v || '').replace(',', '.')) || 0);
+
+        // Lê a planilha (matriz de linhas): cada bloco começa no cabeçalho "PRÉ."
+        function cpLerLinhas(rows) {
+            const txt = v => String(v == null ? '' : v).trim();
+            let col = null, secao = '';
+            const itens = [];
+            rows.forEach(r => {
+                const titulo = r.map(txt).find(t => /^EXPEDI.*\d{1,2}[\/.]\d{1,2}/i.test(t));
+                if (titulo) { secao = (titulo.match(/\d{1,2}[\/.]\d{1,2}/) || [''])[0].replace('.', '/'); col = null; return; }
+                const h = r.map(c => txt(c).toUpperCase().replace(/\./g, ''));
+                const p = h.findIndex(c => c === 'PRÉ' || c === 'PRE');
+                if (p >= 0) { col = { pre: p, seq: h.indexOf('SEQ'), cd: h.indexOf('CD'), nf: h.indexOf('NF'), vol: h.indexOf('VOL'), cub: h.indexOf('CUB'), carro: h.indexOf('CARRO'), grupo: p - 2, nome: txt(r[p - 2]) }; return; }
+                if (!col) return;
+                const pre = txt(r[col.pre]);
+                if (!/^\d{3,}$/.test(pre)) return;
+                const g = i => i >= 0 ? txt(r[i]) : '';
+                itens.push({ pre, seq: g(col.seq), cd: g(col.cd), nf: cpNum(r[col.nf]), vol: cpNum(r[col.vol]), cub: cpNum(r[col.cub]), carro: g(col.carro),
+                    grupo: [g(col.grupo) || col.nome || 'SEM NOME', secao].filter(Boolean).join(' · ') });
+            });
+            return itens;
+        }
+
+        // Remove as linhas da grade para o OCR enxergar só o texto
+        async function cpPrepararImagem(arquivo) {
+            const img = await createImageBitmap(arquivo);
+            const k = 3, c = document.createElement('canvas');
+            c.width = img.width * k; c.height = img.height * k;
+            const x = c.getContext('2d');
+            x.drawImage(img, 0, 0, c.width, c.height);
+            const d = x.getImageData(0, 0, c.width, c.height), W = c.width, H = c.height;
+            const preto = new Uint8Array(W * H);
+            for (let i = 0; i < W * H; i++) preto[i] = (0.3 * d.data[4*i] + 0.59 * d.data[4*i+1] + 0.11 * d.data[4*i+2]) < 140 ? 1 : 0;
+            const apagar = new Uint8Array(W * H);
+            const varrer = (n, m, idx, min) => { for (let a = 0; a < n; a++) { let ini = 0; for (let b = 0; b <= m; b++) { if (b < m && preto[idx(a, b)]) continue; if (b - ini >= min) for (let t = ini; t < b; t++) apagar[idx(a, t)] = 1; ini = b + 1; } } };
+            varrer(H, W, (y, i) => y * W + i, 40 * k);
+            varrer(W, H, (i, y) => y * W + i, 18 * k);
+            for (let i = 0; i < W * H; i++) { const v = preto[i] && !apagar[i] ? 0 : 255; d.data[4*i] = d.data[4*i+1] = d.data[4*i+2] = v; }
+            x.putImageData(d, 0, 0);
+            return c;
+        }
+
+        function cpLerTexto(texto) {
+            const itens = []; let falhas = 0;
+            texto.split('\n').forEach(l => {
+                if (/TOTAL/i.test(l) || !/CONTAGEM|CROSS|-TP/i.test(l)) return;
+                const m = l.match(/^(.*?)\b(\d{4,6})\b[ |\[\]]+([A-Z0-9]{5,8})[ |\[\]]+(\d+)[ |\[\]]+(\d+)[ |\[\]]+(\d+[.,]\d+)/);
+                if (!m) { falhas++; return; }
+                const g = m[1].match(/([A-ZÀ-Ú]{4,}(?: \d)?)\D*?(\d{1,2})?\W*$/);
+                itens.push({ pre: m[2], seq: (g && g[2]) || '', cd: m[3], nf: cpNum(m[4]), vol: cpNum(m[5]), cub: cpNum(m[6]), carro: '', grupo: g ? g[1] : 'IMAGEM' });
+            });
+            return { itens, falhas };
+        }
+
+        function ConferenciaPres({ dataInicial, usuario }) {
+            const [data, setData] = useState(dataInicial);
+            const [itens, setItens] = useState({});
+            const [previa, setPrevia] = useState(null);
+            const [msg, setMsg] = useState('');
+            const [busca, setBusca] = useState('');
+            const [soPendentes, setSoPendentes] = useState(false);
+            const ref = () => window.__firebaseFns.doc(window.__firebaseDb, 'configuracoes', 'conferenciaPres_' + data);
+
+            useEffect(() => {
+                setItens({}); setPrevia(null); setMsg('');
+                return window.__firebaseFns.onSnapshot(ref(), s => setItens((s.exists() && s.data().itens) || {}), e => setMsg('❌ Erro ao carregar: ' + e.message));
+            }, [data]);
+
+            const gravar = async (parte) => {
+                try { await window.__firebaseFns.setDoc(ref(), { itens: parte }, { merge: true }); return true; }
+                catch (e) { setMsg('❌ Não foi possível salvar: ' + e.message); return false; }
+            };
+
+            const enviar = async (arquivo) => {
+                if (!arquivo) return;
+                setPrevia(null); setMsg('⏳ Lendo ' + arquivo.name + '...');
+                try {
+                    let lidos, aviso = '';
+                    if (arquivo.type.startsWith('image/')) {
+                        if (!window.Tesseract) await new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = ok; s.onerror = () => erro(new Error('leitor de imagem não carregou (verifique a internet)')); document.head.appendChild(s); });
+                        const w = await window.Tesseract.createWorker('eng');
+                        await w.setParameters({ tessedit_pageseg_mode: '6' });
+                        const r = await w.recognize(await cpPrepararImagem(arquivo));
+                        await w.terminate();
+                        const t = cpLerTexto(r.data.text);
+                        lidos = t.itens;
+                        aviso = ' Confira os números com a imagem antes de confirmar.' + (t.falhas ? ` ⚠️ ${t.falhas} linha(s) não foram lidas.` : '');
+                    } else {
+                        const wb = XLSX.read(await arquivo.arrayBuffer(), { type: 'array' });
+                        lidos = wb.SheetNames.flatMap(n => cpLerLinhas(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' })));
+                    }
+                    if (!lidos.length) { setMsg('⚠️ Nenhum pré encontrado nesse arquivo.'); return; }
+                    setPrevia(lidos.map(i => ({ ...i, img: arquivo.type.startsWith('image/') })));
+                    const soma = k => lidos.reduce((s, i) => s + i[k], 0);
+                    setMsg(`✅ ${lidos.length} prés lidos · NF ${soma('nf')} · VOL ${soma('vol')}.${aviso}`);
+                } catch (e) { setMsg('❌ Erro ao ler: ' + e.message); }
+            };
+
+            const confirmar = async () => {
+                const parte = {};
+                previa.forEach(({ img, ...i }) => {
+                    i.pre = String(i.pre).replace(/\D/g, '');
+                    if (!i.pre || (img && itens[i.pre])) return; // a imagem só acrescenta prés novos
+                    ['nf', 'vol', 'cub'].forEach(k => i[k] = cpNum(i[k]));
+                    const novo = { ...i };
+                    // campo vazio não apaga o que já estava salvo; o "tique" é preservado
+                    if (itens[i.pre]) ['seq', 'carro'].forEach(k => { if (!novo[k]) delete novo[k]; });
+                    parte[i.pre] = novo;
+                });
+                if (await gravar(parte)) { setPrevia(null); setMsg('✅ Lista atualizada.'); }
+            };
+
+            const ticar = i => gravar({ [i.pre]: i.ok
+                ? { ok: false, hora: '', por: '' }
+                : { ok: true, hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), por: usuario || '' } });
+
+            const todos = Object.values(itens);
+            const feitos = todos.filter(i => i.ok).length;
+            const q = busca.trim().toLowerCase();
+            const grupos = {};
+            todos.filter(i => (!soPendentes || !i.ok) && (!q || [i.pre, i.cd, i.grupo, i.carro].join(' ').toLowerCase().includes(q)))
+                .sort((a, b) => a.grupo.localeCompare(b.grupo) || cpNum(a.seq) - cpNum(b.seq) || cpNum(a.pre) - cpNum(b.pre))
+                .forEach(i => (grupos[i.grupo] = grupos[i.grupo] || []).push(i));
+
+            return (
+                <div className="animate-slide-in bg-white rounded-2xl p-6 shadow-lg text-gray-800">
+                    <h2 className="text-3xl font-bold mb-4">✅ Conferência de Prés</h2>
+                    <div className="flex gap-3 flex-wrap items-center mb-3">
+                        <input type="date" value={data} onChange={e => e.target.value && setData(e.target.value)} className="border rounded-lg p-2" />
+                        <label className="bg-blue-600 text-white font-bold rounded-lg px-4 py-2 cursor-pointer">📤 Enviar Excel ou imagem
+                            <input type="file" accept=".xlsx,.xls,.csv,image/*" style={{ display: 'none' }} onChange={e => { enviar(e.target.files[0]); e.target.value = ''; }} />
+                        </label>
+                        <input placeholder="Buscar pré, CD, grupo..." value={busca} onChange={e => setBusca(e.target.value)} className="border rounded-lg p-2" />
+                        <label><input type="checkbox" checked={soPendentes} onChange={e => setSoPendentes(e.target.checked)} /> Só pendentes</label>
+                    </div>
+                    {msg && <p className="mb-3 font-semibold">{msg}</p>}
+                    {previa && (
+                        <div className="border-2 border-blue-300 rounded-xl p-3 mb-4">
+                            <div className="max-h-60 overflow-auto text-sm">
+                                {previa.map((i, n) => (
+                                    <div key={n} className="flex gap-1 mb-1 items-center">
+                                        <span style={{ width: 190 }}>{i.grupo}</span>
+                                        {['seq', 'pre', 'cd', 'nf', 'vol', 'cub'].map(k => <input key={k} title={k.toUpperCase()} placeholder={k.toUpperCase()} value={i[k]} onChange={e => setPrevia(previa.map((x, j) => j === n ? { ...x, [k]: e.target.value } : x))} className="border rounded px-1" style={{ width: 80 }} />)}
+                                    </div>
+                                ))}
+                            </div>
+                            <button onClick={() => setPrevia([...previa, { ...previa[previa.length - 1], seq: '', pre: '', cd: '', nf: '', vol: '', cub: '' }])} className="bg-gray-200 rounded-lg px-4 py-2 mt-2 mr-2">+ Linha</button>
+                            <button onClick={confirmar} className="bg-green-600 text-white font-bold rounded-lg px-4 py-2 mt-2 mr-2">Confirmar</button>
+                            <button onClick={() => { setPrevia(null); setMsg(''); }} className="bg-gray-200 rounded-lg px-4 py-2 mt-2">Cancelar</button>
+                        </div>
+                    )}
+                    <p className="text-xl font-bold mb-3">Total: {todos.length} · <span className="text-green-700">Finalizados: {feitos}</span> · <span className="text-red-600">Pendentes: {todos.length - feitos}</span></p>
+                    {Object.entries(grupos).map(([nome, lista]) => (
+                        <div key={nome} className="mb-5 overflow-x-auto">
+                            <h3 className="font-bold bg-sky-200 rounded-t-lg px-3 py-2">{nome} — {todos.filter(i => i.grupo === nome && i.ok).length}/{todos.filter(i => i.grupo === nome).length} finalizados</h3>
+                            <table className="w-full text-sm text-center">
+                                <thead><tr>{['✔', 'SEQ', 'PRÉ', 'CD', 'NF', 'VOL', 'CUB', 'CARRO', 'FINALIZADO'].map(t => <th key={t} className="border p-1">{t}</th>)}</tr></thead>
+                                <tbody>{lista.map(i => (
+                                    <tr key={i.pre} className={i.ok ? 'bg-green-100' : ''}>
+                                        <td className="border p-1"><input type="checkbox" checked={!!i.ok} onChange={() => ticar(i)} style={{ width: 20, height: 20 }} /></td>
+                                        {[i.seq, i.pre, i.cd, i.nf, i.vol, i.cub, i.carro, i.ok ? `${i.hora} ${(i.por || '').split('@')[0]}` : ''].map((v, n) => <td key={n} className="border p-1">{v}</td>)}
+                                    </tr>
+                                ))}</tbody>
+                            </table>
+                        </div>
+                    ))}
+                </div>
+            );
+        }
+
         function LinhaVermelha({ listaOperacoes, registros, onSalvar, onAtualizar, onDeletar }) {
             const _nowLV = new Date();
             const _brtLV = new Date(_nowLV.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
