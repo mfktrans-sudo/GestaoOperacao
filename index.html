@@ -17769,16 +17769,23 @@
             const [busca, setBusca] = useState('');
             const [soPendentes, setSoPendentes] = useState(false);
             const [abertas, setAbertas] = useState({});
+            const [resp, setResp] = useState({});
             const ref = () => window.__firebaseFns.doc(window.__firebaseDb, 'configuracoes', 'conferenciaPres_' + data);
 
             useEffect(() => {
-                setItens({}); setPrevia(null); setMsg(''); setAbertas({});
-                return window.__firebaseFns.onSnapshot(ref(), s => setItens((s.exists() && s.data().itens) || {}), e => setMsg('❌ Erro ao carregar: ' + e.message));
+                setItens({}); setResp({}); setPrevia(null); setMsg(''); setAbertas({});
+                return window.__firebaseFns.onSnapshot(ref(), s => { setItens((s.exists() && s.data().itens) || {}); setResp((s.exists() && s.data().responsaveis) || {}); }, e => setMsg('❌ Erro ao carregar: ' + e.message));
             }, [data]);
 
             const gravar = async (parte) => {
                 try { await window.__firebaseFns.setDoc(ref(), { itens: parte }, { merge: true }); return true; }
                 catch (e) { setMsg('❌ Não foi possível salvar: ' + e.message); return false; }
+            };
+
+            const chaveResp = nome => String(nome).replace(/[^\p{L}\p{N}]+/gu, '_');
+            const salvarResp = async (nome, valor) => {
+                try { await window.__firebaseFns.setDoc(ref(), { responsaveis: { [chaveResp(nome)]: valor } }, { merge: true }); }
+                catch (e) { setMsg('❌ Não foi possível salvar o responsável: ' + e.message); }
             };
 
             const enviar = async (arquivo) => {
@@ -17872,12 +17879,27 @@
                         </div>
                     )}
                     <p className="text-xl font-bold mb-3">Total: {todos.length} · <span className="text-green-700">Finalizados: {feitos}</span> · <span className="text-red-600">Pendentes: {todos.length - feitos}</span></p>
+                    {Object.keys(grupos).length > 0 && (
+                        <div className="flex flex-wrap gap-2 mb-3" style={{ position: 'sticky', top: 0, zIndex: 30, background: '#fff', padding: '8px 0', borderBottom: '2px solid #e0f2fe', boxShadow: '0 4px 8px rgba(0,0,0,0.06)' }}>
+                            {Object.keys(grupos).map(nome => {
+                                const cg = todos.filter(i => i.grupo === nome), tc = cg.filter(i => i.ok).length, ok = tc === cg.length, sel = !!abertas[nome];
+                                return (
+                                    <button key={nome} onClick={() => setAbertas(abertas[nome] ? {} : { [nome]: true })} className="font-bold rounded-lg px-3 py-2 text-sm"
+                                        style={{ background: sel ? '#0c4a6e' : ok ? '#15803d' : '#e0f2fe', color: (sel || ok) ? '#fff' : '#0c4a6e', border: sel ? '2px solid #f59e0b' : '2px solid transparent' }}>
+                                        🚚 {nome} · {tc}/{cg.length}{ok ? ' 🏆' : ''}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+                    {!q && Object.keys(grupos).length > 0 && !Object.keys(abertas).some(k => abertas[k]) && <p className="text-gray-500 font-semibold mb-3">👆 Escolha uma carga acima para ticar.</p>}
                     {Object.entries(grupos).map(([nome, lista]) => {
                         const carga = todos.filter(i => i.grupo === nome);
                         const ticados = carga.filter(i => i.ok).length;
                         const completa = ticados === carga.length;
                         const aberta = !!abertas[nome] || !!q;
                         const pavuna = carga.length > 0 && carga.every(cpPadrao);
+                        if (!aberta) return null;   // só a carga escolhida na barra de botões (a busca continua abrindo as encontradas)
                         return (
                             <div key={nome} className="mb-3">
                                 <button onClick={() => setAbertas({ ...abertas, [nome]: !abertas[nome] })} className="w-full text-left font-bold rounded-lg px-4 py-3 flex justify-between flex-wrap gap-2"
@@ -17885,6 +17907,12 @@
                                     <span>{aberta ? '▼' : '▶'} {nome}</span>
                                     <span>{completa ? `🏆 100% TICADO (${ticados}/${carga.length})` : `${ticados}/${carga.length} prés · ${Math.floor(100 * ticados / carga.length)}%`}</span>
                                 </button>
+                                <div className="flex items-center gap-2 my-2 flex-wrap">
+                                    <label className="font-bold text-sm">👤 Responsável pela ticagem:</label>
+                                    <input key={resp[chaveResp(nome)] || ''} defaultValue={resp[chaveResp(nome)] || ''} placeholder="Nome do responsável" aria-label={'Responsável pela ticagem de ' + nome} className="border rounded px-2 py-1" style={{ width: 260 }}
+                                        onBlur={e => { const v = e.target.value.trim(); if (v !== (resp[chaveResp(nome)] || '')) salvarResp(nome, v); }}
+                                        onKeyDown={e => e.key === 'Enter' && e.target.blur()} />
+                                </div>
                                 {aberta && pavuna && (() => {
                                     const vis = lista.filter(i => !soPendentes || !i.ok);
                                     const origens = [...new Set(vis.map(i => i.origem))];
