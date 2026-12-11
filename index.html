@@ -19,7 +19,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-        import { getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, setDoc, getDoc, query, where, onSnapshot, orderBy, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, setDoc, getDoc, query, where, onSnapshot, orderBy, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
         // ========== CONFIGURAÇÃO FIREBASE ==========
         // Cole aqui as credenciais do seu projeto Firebase
@@ -42,7 +42,7 @@
         window.__firebaseDb = db;
         window.__firebaseFns = {
             signInWithEmailAndPassword, signOut, onAuthStateChanged,
-            collection, addDoc, getDocs, doc, updateDoc, deleteDoc, setDoc, getDoc, query, where, onSnapshot, orderBy, arrayUnion
+            collection, addDoc, getDocs, doc, updateDoc, deleteDoc, setDoc, getDoc, query, where, onSnapshot, orderBy, arrayUnion, deleteField
         };
         window.__firebaseReady = true;
         setTimeout(() => { window.dispatchEvent(new Event('firebase-ready')); }, 150);
@@ -17771,10 +17771,24 @@
             const [abertas, setAbertas] = useState({});
             const [resp, setResp] = useState({});
             const [previaSel, setPreviaSel] = useState('');
+            const [editando, setEditando] = useState(null);
+            const [hoje, setHoje] = useState(() => getHojeStr());
+            const hojeRef = useRef(getHojeStr());
+            const vigente = data === hoje;   // reabrir / editar / excluir só no dia vigente
+            useEffect(() => {
+                // virou o dia (00:00): quem estava no dia vigente passa para o novo dia, que começa zerado
+                const t = setInterval(() => {
+                    const h = getHojeStr(), ant = hojeRef.current;
+                    if (h === ant) return;
+                    hojeRef.current = h; setHoje(h);
+                    setData(d => d === ant ? h : d);
+                }, 15000);
+                return () => clearInterval(t);
+            }, []);
             const ref = () => window.__firebaseFns.doc(window.__firebaseDb, 'configuracoes', 'conferenciaPres_' + data);
 
             useEffect(() => {
-                setItens({}); setResp({}); setPrevia(null); setPreviaSel(''); setMsg(''); setAbertas({});
+                setItens({}); setResp({}); setPrevia(null); setPreviaSel(''); setEditando(null); setMsg(''); setAbertas({});
                 return window.__firebaseFns.onSnapshot(ref(), s => { setItens((s.exists() && s.data().itens) || {}); setResp((s.exists() && s.data().responsaveis) || {}); }, e => setMsg('❌ Erro ao carregar: ' + e.message));
             }, [data]);
 
@@ -17783,6 +17797,31 @@
                 catch (e) { setMsg('❌ Não foi possível salvar: ' + e.message); return false; }
             };
 
+            const apagar = async (pres, extra = {}) => {
+                try {
+                    const parte = {}; pres.forEach(p => parte[p] = window.__firebaseFns.deleteField());
+                    await window.__firebaseFns.setDoc(ref(), { itens: parte, ...extra }, { merge: true }); return true;
+                } catch (e) { setMsg('❌ Não foi possível excluir: ' + e.message); return false; }
+            };
+            const excluirLinha = async i => {
+                if (!vigente || !window.confirm('Excluir o pré ' + i.pre + ' desta conferência?')) return;
+                if (await apagar([i.pre])) setMsg('🗑 Pré ' + i.pre + ' excluído.');
+            };
+            const excluirCarga = async (nome, carga) => {
+                if (!vigente || !window.confirm('Excluir a carga "' + nome + '" inteira (' + carga.length + ' prés)?')) return;
+                if (await apagar(carga.map(i => i.pre), { responsaveis: { [chaveResp(nome)]: window.__firebaseFns.deleteField() } })) { setAbertas({}); setMsg('🗑 Carga excluída.'); }
+            };
+            const reabrirCarga = async carga => {
+                if (!vigente || !window.confirm('Reabrir todos os prés ticados desta carga?')) return;
+                const parte = {}; carga.filter(i => i.ok).forEach(i => parte[i.pre] = { ok: false, hora: '', por: '' });
+                if (await gravar(parte)) setMsg('↩ Carga reaberta.');
+            };
+            const salvarEdicao = async () => {
+                const e = editando; if (!vigente || !e) return;
+                const parte = { seq: String(e.seq || '').trim(), cd: String(e.cd || '').trim(), tipo: String(e.tipo || '').trim(), carro: String(e.carro || '').trim() };
+                ['nf', 'vol', 'cub', 'valor', 'cel', 'clb', 'outros'].forEach(k => parte[k] = Math.round(cpNum(e[k]) * 100) / 100);
+                if (await gravar({ [e.pre]: parte })) { setEditando(null); setMsg('✅ Pré ' + e.pre + ' atualizado.'); }
+            };
             const chaveResp = nome => String(nome).replace(/[^\p{L}\p{N}]+/gu, '_');
             const salvarResp = async (nome, valor) => {
                 try { await window.__firebaseFns.setDoc(ref(), { responsaveis: { [chaveResp(nome)]: valor } }, { merge: true }); }
@@ -17842,7 +17881,7 @@
 
             return (
                 <div className="animate-slide-in bg-white rounded-2xl p-6 shadow-lg text-gray-800" style={{ minHeight: 'calc(100vh - 340px)' }}>
-                    <h2 className="text-3xl font-bold mb-4">✅ Conferência de Prés <span className="text-sm text-gray-400">v60</span></h2>
+                    <h2 className="text-3xl font-bold mb-4">✅ Conferência de Prés <span className="text-sm text-gray-400">v61</span></h2>
                     <div className="flex gap-3 flex-wrap items-center mb-3">
                         <input type="date" value={data} onChange={e => e.target.value && setData(e.target.value)} className="border rounded-lg p-2" />
                         <label className="bg-blue-600 text-white font-bold rounded-lg px-4 py-2 cursor-pointer">📤 Enviar Excel ou imagem
@@ -17891,6 +17930,7 @@
                             </div>
                         </div>
                     )}
+                    {!vigente && <p className="mb-2 font-semibold" style={{ color: '#b45309' }}>🔒 Dia anterior: somente consulta. Reabrir, editar e excluir só no dia vigente.</p>}
                     <p className="text-xl font-bold mb-3">Total: {todos.length} · <span className="text-green-700">Finalizados: {feitos}</span> · <span className="text-red-600">Pendentes: {todos.length - feitos}</span></p>
                     {Object.keys(grupos).length > 0 && (
                         <div className="flex flex-wrap gap-2 mb-3" style={{ position: 'sticky', top: 0, zIndex: 30, background: '#fff', padding: '8px 0', borderBottom: '2px solid #e0f2fe', boxShadow: '0 4px 8px rgba(0,0,0,0.06)' }}>
@@ -17925,6 +17965,8 @@
                                     <input key={resp[chaveResp(nome)] || ''} defaultValue={resp[chaveResp(nome)] || ''} placeholder="Nome do responsável" aria-label={'Responsável pela ticagem de ' + nome} className="border rounded px-2 py-1" style={{ width: 260 }}
                                         onBlur={e => { const v = e.target.value.trim(); if (v !== (resp[chaveResp(nome)] || '')) salvarResp(nome, v); }}
                                         onKeyDown={e => e.key === 'Enter' && e.target.blur()} />
+                                    {vigente && carga.some(i => i.ok) && <button onClick={() => reabrirCarga(carga)} className="font-bold rounded px-3 py-1 text-white" style={{ background: '#d97706' }}>↩ Reabrir carga</button>}
+                                    {vigente && <button onClick={() => excluirCarga(nome, carga)} className="font-bold rounded px-3 py-1 text-white" style={{ background: '#dc2626' }}>🗑 Excluir carga</button>}
                                 </div>
                                 {aberta && pavuna && (() => {
                                     const vis = lista.filter(i => !soPendentes || !i.ok);
@@ -17957,6 +17999,23 @@
                                                             <tr>{['MESA', og, 'SEQ.', 'PRÉ.', 'CD', 'NF', 'VOL', 'CUB', 'VALOR', 'CELULAR/INFORMÁTICA', 'CUB.L.B', 'OUTROS', 'TIPO', 'CARRO', 'AÇÃO', 'CONFIRMADO'].map((t, n) => <th key={n} className="border p-1" style={cinza}>{t}</th>)}</tr>
                                                             {linhas.map(i => {
                                                                 const azul = { background: i.ok ? '#bfdbfe' : 'transparent' };
+                                                                if (vigente && editando && editando.pre === i.pre) {
+                                                                    const ed = (k, w) => <input value={editando[k] == null ? '' : editando[k]} onChange={e => setEditando({ ...editando, [k]: e.target.value })} className="border rounded px-1 text-center" style={{ width: w }} aria-label={k + ' do pré ' + i.pre} />;
+                                                                    return (
+                                                                        <tr key={i.pre} style={{ background: '#fef9c3' }}>
+                                                                            <td className="border p-1">{i.mesa || ''}</td><td className="border p-1 font-bold">{i.origem}</td>
+                                                                            <td className="border p-1">{ed('seq', 100)}</td><td className="border p-1 font-bold">{i.pre}</td>
+                                                                            <td className="border p-1">{ed('cd', 100)}</td><td className="border p-1">{ed('nf', 60)}</td><td className="border p-1">{ed('vol', 60)}</td><td className="border p-1">{ed('cub', 70)}</td>
+                                                                            <td className="border p-1">{ed('valor', 90)}</td><td className="border p-1">{ed('cel', 90)}</td><td className="border p-1">{ed('clb', 70)}</td><td className="border p-1">{ed('outros', 70)}</td>
+                                                                            <td className="border p-1">{ed('tipo', 100)}</td><td className="border p-1">{ed('carro', 100)}</td>
+                                                                            <td className="border p-1"><div className="flex gap-1 justify-center">
+                                                                                <button onClick={salvarEdicao} className="font-bold rounded px-2 py-1 text-white" style={{ background: '#16a34a' }}>💾 Salvar</button>
+                                                                                <button onClick={() => setEditando(null)} className="font-bold rounded px-2 py-1" style={{ background: '#e5e7eb' }}>✖ Cancelar</button>
+                                                                            </div></td>
+                                                                            <td className="border p-1"></td>
+                                                                        </tr>
+                                                                    );
+                                                                }
                                                                 return (
                                                                     <tr key={i.pre}>
                                                                         <td className="border p-1" style={azul}>
@@ -17969,7 +18028,11 @@
                                                                         <td className="border p-1 font-bold" style={azul}>{i.seq}</td>
                                                                         {[i.pre, i.cd, i.nf, i.vol, f2(i.cub), rs(i.valor), rs(i.cel), f2(i.clb), f2(i.outros), i.tipo, i.carro].map((v, n) => <td key={n} className="border p-1" style={azul}>{v}</td>)}
                                                                         <td className="border p-1" style={azul}>
-                                                                            <button onClick={() => ticar(i)} className="font-bold rounded px-3 py-1 text-white" style={{ background: i.ok ? '#d97706' : '#2563eb' }}>{i.ok ? '↩ Reabrir' : '✔ Confirmar'}</button>
+                                                                            <div className="flex gap-1 justify-center flex-wrap">
+                                                                                <button onClick={() => ticar(i)} disabled={i.ok && !vigente} title={i.ok && !vigente ? 'Só no dia vigente' : ''} className="font-bold rounded px-3 py-1 text-white" style={{ background: i.ok ? '#d97706' : '#2563eb', opacity: (i.ok && !vigente) ? 0.5 : 1 }}>{i.ok ? '↩ Reabrir' : '✔ Confirmar'}</button>
+                                                                                {vigente && <button onClick={() => setEditando({ ...i })} className="font-bold rounded px-2 py-1 text-white" style={{ background: '#6b7280' }}>✏️ Editar</button>}
+                                                                                {vigente && <button onClick={() => excluirLinha(i)} className="font-bold rounded px-2 py-1 text-white" style={{ background: '#dc2626' }}>🗑 Excluir</button>}
+                                                                            </div>
                                                                         </td>
                                                                         <td className="border p-1" style={azul}>{i.ok ? `${i.hora} · Mesa ${i.mesa || '—'} · ${(i.por || '').split('@')[0]}` : ''}</td>
                                                                     </tr>
@@ -18003,7 +18066,7 @@
                                                         </td>
                                                         {[i.cd, i.nf, i.vol, Math.round(i.cub * 100) / 100, i.carro].map((v, n) => <td key={n} className="border p-1" style={azul}>{v}</td>)}
                                                         <td className="border p-1" style={azul}>
-                                                            <button onClick={() => ticar(i)} className="font-bold rounded px-3 py-1 text-white" style={{ background: i.ok ? '#d97706' : '#2563eb' }}>{i.ok ? '↩ Reabrir' : '✔ Confirmar'}</button>
+                                                            <button onClick={() => ticar(i)} disabled={i.ok && !vigente} title={i.ok && !vigente ? 'Só no dia vigente' : ''} className="font-bold rounded px-3 py-1 text-white" style={{ background: i.ok ? '#d97706' : '#2563eb', opacity: (i.ok && !vigente) ? 0.5 : 1 }}>{i.ok ? '↩ Reabrir' : '✔ Confirmar'}</button>
                                                         </td>
                                                         <td className="border p-1" style={azul}>{i.ok ? `${i.hora} ${(i.por || '').split('@')[0]}` : ''}</td>
                                                     </tr>
