@@ -17683,7 +17683,7 @@
         // a quantidade de caveirao que esta sendo enviado. Impressao gera folha A4 fiel ao modelo.
         // ========== CONFERÊNCIA DE PRÉS ==========
         const cpNum = v => typeof v === 'number' ? v : (parseFloat(String(v || '').replace(',', '.')) || 0);
-        const cpEhPavuna = i => /^PAVUNA/i.test(i.origem || '');
+        const cpPadrao = i => !!i.origem;   // cargas lidas do Excel (a imagem/OCR não traz essas colunas)
 
         // Lê a planilha (matriz de linhas): cada bloco começa no cabeçalho "PRÉ."
         function cpLerLinhas(rows, merges = [], base = { r: 0, c: 0 }) {
@@ -17700,6 +17700,7 @@
                 const p = h.findIndex(c => c === 'PRÉ' || c === 'PRE');
                 if (p >= 0) { col = { pre: p, seq: h.indexOf('SEQ'), cd: h.indexOf('CD'), nf: h.indexOf('NF'), vol: h.indexOf('VOL'), cub: h.indexOf('CUB'), carro: h.indexOf('CARRO'), valor: h.indexOf('VALOR'), cel: h.indexOf('CELULAR/INFORMÁTICA'), clb: h.indexOf('CUBLB'), outros: h.indexOf('OUTROS'), tipo: h.indexOf('TIPO'), grupo: p - 2, nome: txt(r[p - 2]) };
                     col.bloco = { nome: col.nome, secao, ini: linha, fim: linha, permitido: (colPermitido = h.indexOf('R$PERMITIDO') >= 0 ? h.indexOf('R$PERMITIDO') : colPermitido), itens: [] }; blocos.push(col.bloco); return; }
+                if (!col && blocos.length) { const tt = r.map(txt).find(c => /^TOTAL\b.*\+/i.test(c)); if (tt) blocos[blocos.length - 1].totalGeral = tt.replace(/\s*:\s*$/, ''); return; }
                 if (!col) return;
                 const pre = txt(r[col.pre]);
                 if (!/^\d{3,}$/.test(pre)) return;
@@ -17708,7 +17709,7 @@
                 col.bloco.itens.push(itens.length);
                 itens.push({ pre, seq: g(col.seq), cd: g(col.cd), nf: cpNum(r[col.nf]), vol: cpNum(r[col.vol]), cub: cpNum(r[col.cub]), carro: g(col.carro),
                     grupo: [g(col.grupo) || col.nome || 'SEM NOME', secao].filter(Boolean).join(' · '),
-                    ...(/^PAVUNA/i.test(col.bloco.nome || '') ? { ord: itens.length, valor: gn(col.valor), cel: gn(col.cel), clb: gn(col.clb), outros: gn(col.outros), tipo: g(col.tipo) } : {}) });
+                    ord: itens.length, valor: gn(col.valor), cel: gn(col.cel), clb: gn(col.clb), outros: gn(col.outros), tipo: g(col.tipo) });
             });
             const carros = {};
             blocos.forEach((b, n) => {
@@ -17719,8 +17720,10 @@
             Object.values(carros).forEach(lista => {
                 const curto = b => (b.nome || 'SEM NOME').replace(/^SANTA CATARINA$/i, 'SANTA');
                 const nomes = [...new Set(lista.map(curto))].sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
+                const totalGeral = (lista.find(b => b.totalGeral) || {}).totalGeral;
                 lista.forEach(b => b.itens.forEach(k => {
                     itens[k].origem = curto(b);
+                    if (totalGeral) itens[k].tg = totalGeral;
                     itens[k].grupo = [nomes.join('/'), b.secao].filter(Boolean).join(' · ');
                 }));
             });
@@ -17797,7 +17800,7 @@
                         lidos = wb.SheetNames.flatMap(n => { const ws = wb.Sheets[n]; return ws['!ref'] ? cpLerLinhas(XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }), ws['!merges'], XLSX.utils.decode_range(ws['!ref']).s) : []; });
                     }
                     if (!lidos.length) { setMsg('⚠️ Nenhum pré encontrado nesse arquivo.'); return; }
-                    setPrevia(lidos.map(i => ({ ...i, img: arquivo.type.startsWith('image/'), mesa: (itens[i.pre] && itens[i.pre].mesa) || '', cub: Math.round(i.cub * 100) / 100, dk: cpEhPavuna(i) ? i.origem : [i.origem, i.cd].filter(Boolean).join(' · ') })));
+                    setPrevia(lidos.map(i => ({ ...i, img: arquivo.type.startsWith('image/'), mesa: (itens[i.pre] && itens[i.pre].mesa) || '', cub: Math.round(i.cub * 100) / 100, dk: cpPadrao(i) ? i.origem : [i.origem, i.cd].filter(Boolean).join(' · ') })));
                     const soma = k => lidos.reduce((s, i) => s + i[k], 0);
                     setMsg(`✅ ${lidos.length} prés lidos · NF ${soma('nf')} · VOL ${soma('vol')}.${aviso}`);
                 } catch (e) { setMsg('❌ Erro ao ler: ' + e.message); }
@@ -17844,7 +17847,7 @@
                     {previa && (
                         <div className="border-2 border-blue-300 rounded-xl p-3 mb-4">
                             <div className="mb-3">
-                                <button onClick={() => setPrevia([...previa, { ...previa[previa.length - 1], seq: '', pre: '', mesa: '', cd: '', nf: '', vol: '', cub: '', ...(cpEhPavuna(previa[previa.length - 1]) ? { valor: 0, cel: 0, clb: 0, outros: 0, tipo: '', ord: previa.length } : {}) }])} className="bg-gray-200 rounded-lg px-4 py-2 mr-2">+ Linha</button>
+                                <button onClick={() => setPrevia([...previa, { ...previa[previa.length - 1], seq: '', pre: '', mesa: '', cd: '', nf: '', vol: '', cub: '', ...(cpPadrao(previa[previa.length - 1]) ? { valor: 0, cel: 0, clb: 0, outros: 0, tipo: '', ord: previa.length } : {}) }])} className="bg-gray-200 rounded-lg px-4 py-2 mr-2">+ Linha</button>
                             <button onClick={confirmar} className="bg-green-600 text-white font-bold rounded-lg px-4 py-2 mr-2">Confirmar</button>
                             <button onClick={() => { setPrevia(null); setMsg(''); }} className="bg-gray-200 rounded-lg px-4 py-2">Cancelar</button>
                             </div>
@@ -17855,10 +17858,10 @@
                                         {[...new Set(previa.filter(i => i.grupo === carga).map(i => i.dk))].map(dk => (
                                             <div key={dk} className="border rounded-lg p-2 mt-2">
                                                 <p className="font-bold mb-1">📍 {dk}</p>
-                                                <div className="flex gap-1 font-bold">{(previa.some(x => x.grupo === carga && x.dk === dk && cpEhPavuna(x)) ? ['MESA', dk, 'SEQ', 'PRÉ', 'CD', 'NF', 'VOL', 'CUB'] : ['SEQ', 'PRÉ', 'MESA', 'DESTINO', 'NF', 'VOL', 'CUB']).map(t => <span key={t} style={{ width: 90 }}>{t}</span>)}</div>
+                                                <div className="flex gap-1 font-bold">{(previa.some(x => x.grupo === carga && x.dk === dk && cpPadrao(x)) ? ['MESA', dk, 'SEQ', 'PRÉ', 'CD', 'NF', 'VOL', 'CUB'] : ['SEQ', 'PRÉ', 'MESA', 'DESTINO', 'NF', 'VOL', 'CUB']).map(t => <span key={t} style={{ width: 90 }}>{t}</span>)}</div>
                                                 {previa.map((i, n) => i.grupo === carga && i.dk === dk && (
                                                     <div key={n} className="flex gap-1 mb-1">
-                                                        {(cpEhPavuna(i) ? ['mesa', 'origem', 'seq', 'pre', 'cd', 'nf', 'vol', 'cub'] : ['seq', 'pre', 'mesa', 'cd', 'nf', 'vol', 'cub']).map(k => k === 'origem' ? <span key={k} className="font-bold" style={{ width: 90 }}>{i.origem}</span> : <input key={k} aria-label={k} value={i[k]} onChange={e => setPrevia(previa.map((x, j) => j === n ? { ...x, [k]: (k === 'mesa' && cpEhPavuna(x)) ? e.target.value.replace(/\D/g, '') : e.target.value } : x))} className="border rounded px-1" style={{ width: 90, background: k === 'mesa' ? '#fef9c3' : '#fff' }} />)}
+                                                        {(cpPadrao(i) ? ['mesa', 'origem', 'seq', 'pre', 'cd', 'nf', 'vol', 'cub'] : ['seq', 'pre', 'mesa', 'cd', 'nf', 'vol', 'cub']).map(k => k === 'origem' ? <span key={k} className="font-bold" style={{ width: 90 }}>{i.origem}</span> : <input key={k} aria-label={k} value={i[k]} onChange={e => setPrevia(previa.map((x, j) => j === n ? { ...x, [k]: (k === 'mesa' && cpPadrao(x)) ? e.target.value.replace(/\D/g, '') : e.target.value } : x))} className="border rounded px-1" style={{ width: 90, background: k === 'mesa' ? '#fef9c3' : '#fff' }} />)}
                                                     </div>
                                                 ))}
                                             </div>
@@ -17874,7 +17877,7 @@
                         const ticados = carga.filter(i => i.ok).length;
                         const completa = ticados === carga.length;
                         const aberta = !!abertas[nome] || !!q;
-                        const pavuna = carga.length > 0 && carga.every(cpEhPavuna);
+                        const pavuna = carga.length > 0 && carga.every(cpPadrao);
                         return (
                             <div key={nome} className="mb-3">
                                 <button onClick={() => setAbertas({ ...abertas, [nome]: !abertas[nome] })} className="w-full text-left font-bold rounded-lg px-4 py-3 flex justify-between flex-wrap gap-2"
@@ -17884,43 +17887,58 @@
                                 </button>
                                 {aberta && pavuna && (() => {
                                     const vis = lista.filter(i => !soPendentes || !i.ok);
+                                    const origens = [...new Set(vis.map(i => i.origem))];
                                     const f2 = v => cpNum(v).toFixed(2), rs = v => 'R$ ' + (cpNum(v) ? cpNum(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-');
-                                    const som = k => vis.reduce((t, i) => t + cpNum(i[k]), 0);
                                     const cinza = { background: '#e5e7eb', fontWeight: 700 };
+                                    const tg = (carga.find(i => i.tg) || {}).tg;
                                     const salvarMesa = (i, e) => { const mesa = e.target.value.replace(/\D/g, ''); if (mesa !== (i.mesa || '')) gravar({ [i.pre]: { mesa } }); };
+                                    const totais = (arr, og, rotulo) => {
+                                        const som = k => arr.reduce((t, i) => t + cpNum(i[k]), 0);
+                                        return (
+                                            <tr style={cinza}>
+                                                {og != null
+                                                    ? <><td className="border p-1"></td><td className="border p-1">{og}</td><td className="border p-1"></td><td className="border p-1"></td><td className="border p-1 text-right">{rotulo}</td></>
+                                                    : <td className="border p-1 text-right" colSpan={5}>{rotulo}</td>}
+                                                <td className="border p-1">{som('nf')}</td><td className="border p-1">{som('vol')}</td><td className="border p-1">{f2(som('cub'))}</td>
+                                                <td className="border p-1">{rs(som('valor'))}</td><td className="border p-1">{rs(som('cel'))}</td><td className="border p-1">{f2(som('clb'))}</td><td className="border p-1">{f2(som('outros'))}</td>
+                                                <td className="border p-1" colSpan={4}></td>
+                                            </tr>
+                                        );
+                                    };
                                     return (
                                         <div className="overflow-x-auto">
                                             <table className="w-full text-sm text-center">
-                                                <thead><tr>{['MESA', carga[0].origem, 'SEQ.', 'PRÉ.', 'CD', 'NF', 'VOL', 'CUB', 'VALOR', 'CELULAR/INFORMÁTICA', 'CUB.L.B', 'OUTROS', 'TIPO', 'CARRO', 'AÇÃO', 'CONFIRMADO'].map((t, n) => <th key={n} className="border p-1" style={cinza}>{t}</th>)}</tr></thead>
-                                                <tbody>
-                                                    {vis.map(i => {
-                                                        const azul = { background: i.ok ? '#bfdbfe' : 'transparent' };
-                                                        return (
-                                                            <tr key={i.pre}>
-                                                                <td className="border p-1" style={azul}>
-                                                                    <input key={i.mesa || ''} defaultValue={i.mesa || ''} placeholder="Nº" inputMode="numeric" aria-label={'Mesa do pré ' + i.pre} className="border rounded text-center font-bold" style={{ width: 60 }}
-                                                                        onInput={e => { e.target.value = e.target.value.replace(/\D/g, ''); }}
-                                                                        onBlur={e => salvarMesa(i, e)}
-                                                                        onKeyDown={e => e.key === 'Enter' && e.target.blur()} />
-                                                                </td>
-                                                                <td className="border p-1 font-bold" style={azul}>{i.origem}</td>
-                                                                <td className="border p-1 font-bold" style={azul}>{i.seq}</td>
-                                                                {[i.pre, i.cd, i.nf, i.vol, f2(i.cub), rs(i.valor), rs(i.cel), f2(i.clb), f2(i.outros), i.tipo, i.carro].map((v, n) => <td key={n} className="border p-1" style={azul}>{v}</td>)}
-                                                                <td className="border p-1" style={azul}>
-                                                                    <button onClick={() => ticar(i)} className="font-bold rounded px-3 py-1 text-white" style={{ background: i.ok ? '#d97706' : '#2563eb' }}>{i.ok ? '↩ Reabrir' : '✔ Confirmar'}</button>
-                                                                </td>
-                                                                <td className="border p-1" style={azul}>{i.ok ? `${i.hora} · Mesa ${i.mesa || '—'} · ${(i.por || '').split('@')[0]}` : ''}</td>
-                                                            </tr>
-                                                        );
-                                                    })}
-                                                    <tr style={cinza}>
-                                                        <td className="border p-1"></td><td className="border p-1">{carga[0].origem}</td><td className="border p-1"></td><td className="border p-1"></td>
-                                                        <td className="border p-1 text-right">TOTAL:</td>
-                                                        <td className="border p-1">{som('nf')}</td><td className="border p-1">{som('vol')}</td><td className="border p-1">{f2(som('cub'))}</td>
-                                                        <td className="border p-1">{rs(som('valor'))}</td><td className="border p-1">{rs(som('cel'))}</td><td className="border p-1">{f2(som('clb'))}</td><td className="border p-1">{f2(som('outros'))}</td>
-                                                        <td className="border p-1" colSpan={4}></td>
-                                                    </tr>
-                                                </tbody>
+                                                {origens.map(og => {
+                                                    const linhas = vis.filter(i => i.origem === og);
+                                                    return (
+                                                        <tbody key={og}>
+                                                            <tr><td colSpan={16} style={{ height: 14, border: 'none' }}></td></tr>
+                                                            <tr>{['MESA', og, 'SEQ.', 'PRÉ.', 'CD', 'NF', 'VOL', 'CUB', 'VALOR', 'CELULAR/INFORMÁTICA', 'CUB.L.B', 'OUTROS', 'TIPO', 'CARRO', 'AÇÃO', 'CONFIRMADO'].map((t, n) => <th key={n} className="border p-1" style={cinza}>{t}</th>)}</tr>
+                                                            {linhas.map(i => {
+                                                                const azul = { background: i.ok ? '#bfdbfe' : 'transparent' };
+                                                                return (
+                                                                    <tr key={i.pre}>
+                                                                        <td className="border p-1" style={azul}>
+                                                                            <input key={i.mesa || ''} defaultValue={i.mesa || ''} placeholder="Nº" inputMode="numeric" aria-label={'Mesa do pré ' + i.pre} className="border rounded text-center font-bold" style={{ width: 60 }}
+                                                                                onInput={e => { e.target.value = e.target.value.replace(/\D/g, ''); }}
+                                                                                onBlur={e => salvarMesa(i, e)}
+                                                                                onKeyDown={e => e.key === 'Enter' && e.target.blur()} />
+                                                                        </td>
+                                                                        <td className="border p-1 font-bold" style={azul}>{i.origem}</td>
+                                                                        <td className="border p-1 font-bold" style={azul}>{i.seq}</td>
+                                                                        {[i.pre, i.cd, i.nf, i.vol, f2(i.cub), rs(i.valor), rs(i.cel), f2(i.clb), f2(i.outros), i.tipo, i.carro].map((v, n) => <td key={n} className="border p-1" style={azul}>{v}</td>)}
+                                                                        <td className="border p-1" style={azul}>
+                                                                            <button onClick={() => ticar(i)} className="font-bold rounded px-3 py-1 text-white" style={{ background: i.ok ? '#d97706' : '#2563eb' }}>{i.ok ? '↩ Reabrir' : '✔ Confirmar'}</button>
+                                                                        </td>
+                                                                        <td className="border p-1" style={azul}>{i.ok ? `${i.hora} · Mesa ${i.mesa || '—'} · ${(i.por || '').split('@')[0]}` : ''}</td>
+                                                                    </tr>
+                                                                );
+                                                            })}
+                                                            {totais(linhas, og, 'TOTAL:')}
+                                                        </tbody>
+                                                    );
+                                                })}
+                                                {origens.length > 1 && <tbody><tr><td colSpan={16} style={{ height: 14, border: 'none' }}></td></tr>{totais(vis, null, (tg || 'TOTAL') + ' :')}</tbody>}
                                             </table>
                                         </div>
                                     );
