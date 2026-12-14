@@ -3765,8 +3765,9 @@
                                         {linhasTV.map((l, i) => {
                                             const op = l.op;
                                             const item = tv ? tvItemComExpedicao(op, l.item) : l.item;
-                                            const si = infoStatus({ ...l, item });
-                                            const stages = farolStages(item, farolConfig);
+                                            let si = infoStatus({ ...l, item });
+                                            if (tv && !op.cargaCancelada && (item.status === 'carregamento_finalizado' || item.status === 'aguardando_transporte')) si = { ...si, txt: '✅ CARREGAMENTO FINALIZADO' };
+                                            const stages = farolStages(item, farolConfig).filter(s => !tv || s.label !== 'Largada');
                                             const docaTxt = String(op.doca || '').trim() || 'A DEFINIR';
                                             const docaNaoDef = !String(op.doca || '').trim();
                                             const apagada = item.status === 'finalizada' && !op.cargaCancelada;
