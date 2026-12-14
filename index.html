@@ -3264,6 +3264,27 @@
             return <div ref={ref} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>{children}</div>;
         }
 
+        // Painel TV: considera os horários do Controle de Expedição (op.inicio / op.romaneio / op.termino).
+        // Vale a etapa mais avançada entre eles e o status do Farol; nada é gravado no banco.
+        const tvItemComExpedicao = (op, item) => {
+            const ordem = ['aguardando_conferencia','aguardando_romaneio','romaneado','carregamento_andamento','carregamento_finalizado','aguardando_transporte','finalizada'];
+            const expedicao = op.termino ? 'carregamento_finalizado' : op.romaneio ? 'romaneado' : op.inicio ? 'aguardando_romaneio' : 'aguardando_conferencia';
+            const atual = item.status || 'aguardando_conferencia';
+            return ordem.indexOf(expedicao) > ordem.indexOf(atual) ? { ...item, status: expedicao } : item;
+        };
+
+        const TV_CSS_ETAPAS = `
+            .tv-etapa { position: relative; }
+            .tv-etapa:not(:last-child)::after { content: ''; position: absolute; top: 13px; left: calc(50% + 18px); width: calc(100% - 26px); height: 4px; border-radius: 2px; background: rgba(255,255,255,.22); }
+            .tv-etapa.verde:not(:last-child)::after { background: linear-gradient(90deg,#10b981,#a7f3d0,#10b981); background-size: 200% 100%; animation: tvFluxo 1.6s linear infinite; }
+            .tv-bola { width: 30px; height: 30px; border-radius: 50%; margin: 0 auto; box-sizing: border-box; border: 2px solid rgba(255,255,255,.6); display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 900; line-height: 1; color: #fff; }
+            .tv-etapa.verde .tv-bola { animation: tvConcluiu .9s ease-out both; box-shadow: 0 0 12px #10b981; }
+            .tv-etapa.amarelo .tv-bola, .tv-etapa.vermelho .tv-bola { animation: tvPulso 1.3s ease-out infinite; }
+            @keyframes tvFluxo { to { background-position: -200% 0; } }
+            @keyframes tvConcluiu { 0% { transform: scale(.2); } 60% { transform: scale(1.45); } 100% { transform: scale(1); } }
+            @keyframes tvPulso { 0% { box-shadow: 0 0 0 0 rgba(255,255,255,.85); transform: scale(1); } 50% { transform: scale(1.15); } 100% { box-shadow: 0 0 0 12px rgba(255,255,255,0); transform: scale(1); } }
+        `;
+
         function FarolOperacionalTP({ operacoes, farolTP, farolConfig, user, isAdmin, meuPerfilFarolTP, perfisFarolTP, onAtualizar, onSetPerfil, onRemoverPerfil, onSalvarConfig, onLimparFinalizadas }) {
             const podeExpedicao = isAdmin || meuPerfilFarolTP === 'EXPEDICAO_TP';
             const podeAdm = isAdmin || meuPerfilFarolTP === 'ADM_OPERACIONAL_TP';
@@ -3714,6 +3735,7 @@
                         const diaSemana = (() => { try { const t = new Date(dataTV + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); } catch (e) { return ''; } })();
                         const renderPainel = (tv) => (
                             <div id={tv ? undefined : 'faroltp-tv-poster'} style={{ position: tv ? 'absolute' : 'fixed', left: tv ? 0 : '-20000px', top: 0, width: '1376px', minHeight: tv ? 0 : '774px', textAlign: 'left', background: 'radial-gradient(ellipse at 50% 0%, #0b2a7a 0%, #04123a 38%, #020a22 100%)', fontFamily: '"Segoe UI", Arial, sans-serif', color: '#fff', paddingBottom: '26px', overflow: 'hidden' }}>
+                                {tv && <style>{TV_CSS_ETAPAS}</style>}
                                 <img src={POSTER_HEADER_IMG} alt="" style={tv ? { display: 'block', width: '100%', height: '190px', objectFit: 'contain' } : { display: 'block', width: '1376px', height: 'auto' }} />
                                 <div style={{ display: 'flex', gap: '24px', padding: '8px 22px 0 22px' }}>
                                     {cards.map((c, i) => (
@@ -3742,11 +3764,12 @@
                                     <div data-tv-lista="" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                                         {linhasTV.map((l, i) => {
                                             const op = l.op;
-                                            const si = infoStatus(l);
-                                            const stages = farolStages(l.item, farolConfig);
+                                            const item = tv ? tvItemComExpedicao(op, l.item) : l.item;
+                                            const si = infoStatus({ ...l, item });
+                                            const stages = farolStages(item, farolConfig);
                                             const docaTxt = String(op.doca || '').trim() || 'A DEFINIR';
                                             const docaNaoDef = !String(op.doca || '').trim();
-                                            const apagada = l.item.status === 'finalizada' && !op.cargaCancelada;
+                                            const apagada = item.status === 'finalizada' && !op.cargaCancelada;
                                             return (
                                                 <div key={op.id || i} style={{ display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : 'rgba(96,165,250,.55)'), background: i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)', opacity: apagada ? 0.78 : 1, minHeight: '132px' }}>
                                                     <div style={{ width: '230px', flexShrink: 0, background: si.docaBg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset -10px 0 24px rgba(0,0,0,.28), 0 0 26px ' + si.glow, borderRight: '3px solid rgba(255,255,255,.35)' }}>
@@ -3771,8 +3794,13 @@
                                                     <div style={{ width: tv ? '340px' : '270px', flexShrink: 0, padding: '12px 16px 12px 8px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
                                                         <div style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', background: si.cor, border: '2px solid ' + si.borda, borderRadius: '14px', padding: '9px 6px', fontSize: '17px', fontWeight: 900, letterSpacing: '.5px', boxShadow: '0 0 14px ' + si.glow }}>{si.txt}</div>
                                                         <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-                                                            {stages.map(s => (
-                                                                <div key={s.label} style={{ textAlign: 'center', width: tv ? '72px' : '56px' }}>
+                                                            {stages.map(s => tv ? (
+                                                                <div key={s.label + s.color} className={'tv-etapa ' + s.color} style={{ textAlign: 'center', width: '72px' }}>
+                                                                    <div className="tv-bola" style={{ background: s.color === 'cinza' ? 'rgba(255,255,255,.18)' : FAROL_COR_HEX[s.color] }}>{s.color === 'verde' ? '✓' : ''}</div>
+                                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: s.color === 'cinza' ? '#8ea6d8' : '#fff', marginTop: '5px' }}>{s.label}</div>
+                                                                </div>
+                                                            ) : (
+                                                                <div key={s.label} style={{ textAlign: 'center', width: '56px' }}>
                                                                     <div style={{ width: '24px', height: '24px', borderRadius: '50%', margin: '0 auto', background: FAROL_COR_HEX[s.color] || '#d1d5db', boxShadow: s.color === 'cinza' ? 'none' : '0 0 10px ' + (FAROL_COR_HEX[s.color] || '#fff'), border: '2px solid rgba(255,255,255,.55)' }} />
                                                                     <div style={{ fontSize: '11px', fontWeight: 700, color: '#cfe0ff', marginTop: '4px' }}>{s.label}</div>
                                                                 </div>
