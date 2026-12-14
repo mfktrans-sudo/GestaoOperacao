@@ -3242,6 +3242,7 @@
             const [salvando, setSalvando] = useState(false);
             const [limpandoFinalizadas, setLimpandoFinalizadas] = useState(false);
             const [subAbaFarol, setSubAbaFarol] = useState('painel'); // 'painel' | 'indicadores'
+            const [gerandoTV, setGerandoTV] = useState(false);
 
             const farolMapa = useMemo(() => {
                 const mapa = {};
@@ -3427,6 +3428,50 @@
                 }
             };
 
+            // ===== PAINEL TV — operações do dia + doca a carregar (imagem para projetar na TV) =====
+            const dataTV = filtroData || getHojeStr();
+            const linhasTV = useMemo(() => {
+                const docaNum = (d) => { const n = parseInt(String(d || '').replace(/\D/g, ''), 10); return isNaN(n) ? 99999 : n; };
+                return linhas
+                    .filter(l => l.op.data === dataTV)
+                    .slice()
+                    .sort((a, b) => {
+                        const fa = (a.item.status === 'finalizada' || a.op.cargaCancelada) ? 1 : 0;
+                        const fb = (b.item.status === 'finalizada' || b.op.cargaCancelada) ? 1 : 0;
+                        if (fa !== fb) return fa - fb;
+                        const d = docaNum(a.op.doca) - docaNum(b.op.doca);
+                        return d !== 0 ? d : String(a.op.operacao || '').localeCompare(String(b.op.operacao || ''));
+                    });
+            }, [linhas, dataTV]);
+
+            const baixarPainelTV = async () => {
+                if (gerandoTV) return;
+                if (typeof html2canvas === 'undefined') { alert('Biblioteca de captura (html2canvas) indisponível.'); return; }
+                const el = document.getElementById('faroltp-tv-poster');
+                if (!el) { alert('Painel TV não encontrado.'); return; }
+                setGerandoTV(true);
+                try {
+                    const canvas = await html2canvas(el, {
+                        scale: 2, backgroundColor: '#020a22', logging: false, useCORS: true,
+                        width: 1376, height: el.offsetHeight, windowWidth: 1376,
+                        onclone: (docClone) => {
+                            const c = docClone.getElementById('faroltp-tv-poster');
+                            if (c) { c.style.position = 'absolute'; c.style.left = '0px'; c.style.top = '0px'; }
+                        }
+                    });
+                    const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+                    const u = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = u; a.download = `Painel_TV_Docas_${dataTV}.png`;
+                    document.body.appendChild(a); a.click(); a.remove();
+                    setTimeout(() => URL.revokeObjectURL(u), 2000);
+                } catch (e) {
+                    alert('Falha ao gerar o painel: ' + ((e && e.message) || e));
+                } finally {
+                    setGerandoTV(false);
+                }
+            };
+
             const cardSelecionado = operacaoAberta ? linhas.find(l => l.op.id === operacaoAberta) : null;
 
             return (
@@ -3443,6 +3488,12 @@
                                         ? `📅 Mostrando operações de ${formatarData(filtroData)}`
                                         : '📅 Mostrando operações de todas as datas'}
                             </div>
+                            <button type="button" onClick={baixarPainelTV} disabled={gerandoTV || linhasTV.length === 0}
+                                title={linhasTV.length === 0 ? 'Não há operações nesta data' : 'Baixa uma imagem (PNG) em alta resolução com as operações do dia e a doca de cada carga, pronta para projetar na TV'}
+                                className="mt-2 px-4 py-2 rounded-xl font-bold text-sm text-white disabled:opacity-50"
+                                style={{background: 'linear-gradient(135deg,#2563eb,#1e3a8a)', boxShadow: '0 4px 12px rgba(37,99,235,.35)', cursor: (gerandoTV || linhasTV.length === 0) ? 'not-allowed' : 'pointer'}}>
+                                {gerandoTV ? '⏳ Gerando painel...' : '📺 Baixar Painel TV (Docas do dia)'}
+                            </button>
                         </div>
                         {isAdmin && (
                             <div className="flex flex-wrap items-center gap-2">
@@ -3573,6 +3624,112 @@
                     )}
                     </>
                     )}
+
+                    {/* PAINEL TV (fora da tela; usado só para gerar a imagem das docas do dia) */}
+                    {(() => {
+                        const cubFmt = (v) => (Math.round((parseFloat(v) || 0) * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        const nFmt = (n) => (Number(n) || 0).toLocaleString('pt-BR');
+                        const vz = (v) => (v === undefined || v === null || v === '') ? '—' : v;
+                        const tot = linhasTV.reduce((a, l) => ({ nf: a.nf + (l.op.nf || 0), vol: a.vol + (l.op.vol || 0), cub: a.cub + (parseFloat(l.op.cubagem) || 0) }), { nf: 0, vol: 0, cub: 0 });
+                        const cards = [
+                            { n: nFmt(linhasTV.length), l: 'Operações do Dia', bg: 'linear-gradient(135deg,#2f6bff 0%,#1d4ed8 55%,#1e3a8a 100%)', bd: '#7fb2ff', ic: POSTER_ICONS.blue },
+                            { n: nFmt(tot.nf), l: 'Total NF', bg: 'linear-gradient(135deg,#a855f7 0%,#7c3aed 55%,#5b21b6 100%)', bd: '#d8b4fe', ic: POSTER_ICONS.purple },
+                            { n: nFmt(tot.vol), l: 'Total Volume', bg: 'linear-gradient(135deg,#fb923c 0%,#ea580c 55%,#b83a0a 100%)', bd: '#fdba74', ic: POSTER_ICONS.orange },
+                            { n: cubFmt(tot.cub), l: 'Total Cubagem', bg: 'linear-gradient(135deg,#34d399 0%,#16a34a 55%,#166534 100%)', bd: '#86efac', ic: POSTER_ICONS.green }
+                        ];
+                        const infoStatus = (l) => {
+                            if (l.op.cargaCancelada) return { txt: '🚫 CARGA CANCELADA', cor: '#dc2626', borda: '#fecaca', docaBg: 'linear-gradient(160deg,#ef4444,#7f1d1d)', glow: 'rgba(239,68,68,.55)' };
+                            const st = l.item.status || 'aguardando_conferencia';
+                            if (st === 'carregamento_andamento') return { txt: '🚛 CARREGANDO AGORA', cor: '#16a34a', borda: '#86efac', docaBg: 'linear-gradient(160deg,#22c55e,#166534)', glow: 'rgba(34,197,94,.75)' };
+                            if (st === 'romaneado') return { txt: '📋 PRONTO P/ CARREGAR', cor: '#0891b2', borda: '#67e8f9', docaBg: 'linear-gradient(160deg,#22d3ee,#0e7490)', glow: 'rgba(34,211,238,.65)' };
+                            if (st === 'aguardando_conferencia') return { txt: '🔎 EM CONFERÊNCIA', cor: '#d97706', borda: '#fde68a', docaBg: 'linear-gradient(160deg,#3b82f6,#1e3a8a)', glow: 'rgba(59,130,246,.6)' };
+                            if (st === 'aguardando_romaneio') return { txt: '🧾 AGUARDANDO ROMANEIO', cor: '#d97706', borda: '#fde68a', docaBg: 'linear-gradient(160deg,#3b82f6,#1e3a8a)', glow: 'rgba(59,130,246,.6)' };
+                            if (st === 'carregamento_finalizado' || st === 'aguardando_transporte') return { txt: '🔒 AGUARDANDO LACRE', cor: '#7c3aed', borda: '#ddd6fe', docaBg: 'linear-gradient(160deg,#8b5cf6,#4c1d95)', glow: 'rgba(139,92,246,.6)' };
+                            if (st === 'finalizada') return { txt: '✅ FINALIZADA', cor: '#15803d', borda: '#86efac', docaBg: 'linear-gradient(160deg,#4b6a8f,#1f2f4d)', glow: 'rgba(100,130,170,.35)' };
+                            return { txt: l.info.etapa, cor: '#475569', borda: '#cbd5e1', docaBg: 'linear-gradient(160deg,#3b82f6,#1e3a8a)', glow: 'rgba(59,130,246,.6)' };
+                        };
+                        const diaSemana = (() => { try { const t = new Date(dataTV + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); } catch (e) { return ''; } })();
+                        return (
+                            <div id="faroltp-tv-poster" style={{ position: 'fixed', left: '-20000px', top: 0, width: '1376px', minHeight: '774px', background: 'radial-gradient(ellipse at 50% 0%, #0b2a7a 0%, #04123a 38%, #020a22 100%)', fontFamily: '"Segoe UI", Arial, sans-serif', color: '#fff', paddingBottom: '26px', overflow: 'hidden' }}>
+                                <img src={POSTER_HEADER_IMG} alt="" style={{ display: 'block', width: '1376px', height: 'auto' }} />
+                                <div style={{ display: 'flex', gap: '24px', padding: '8px 22px 0 22px' }}>
+                                    {cards.map((c, i) => (
+                                        <div key={i} style={{ flex: 1, height: '116px', borderRadius: '22px', background: c.bg, border: '2px solid ' + c.bd, boxShadow: '0 0 22px rgba(80,140,255,.45)', display: 'flex', alignItems: 'center', padding: '0 14px', boxSizing: 'border-box' }}>
+                                            <img src={c.ic} alt="" style={{ width: '82px', height: '82px', flexShrink: 0 }} />
+                                            <div style={{ flex: 1, textAlign: 'center' }}>
+                                                <div style={{ fontSize: c.n.length > 6 ? '38px' : '46px', fontWeight: 800, lineHeight: 1.05, textShadow: '0 2px 6px rgba(0,0,0,.35)' }}>{c.n}</div>
+                                                <div style={{ fontSize: '17px', fontWeight: 600, marginTop: '3px', opacity: .95, whiteSpace: 'nowrap' }}>{c.l}</div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div style={{ margin: '22px 22px 0 22px', border: '2px solid rgba(70,140,255,.75)', borderRadius: '28px', padding: '16px 16px 18px 16px', background: 'linear-gradient(180deg, rgba(6,24,76,.92), rgba(3,14,48,.95))', boxShadow: '0 0 26px rgba(40,110,255,.5)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px', margin: '2px 6px 16px 6px' }}>
+                                        <span style={{ fontSize: '30px' }}>🚦</span>
+                                        <span style={{ fontSize: '30px', fontWeight: 800 }}>Docas de Carregamento</span>
+                                        <span style={{ background: '#1d4ed8', border: '1px solid #60a5fa', borderRadius: '999px', padding: '4px 16px', fontSize: '17px', fontWeight: 700 }}>({linhasTV.length} {linhasTV.length === 1 ? 'operação' : 'operações'})</span>
+                                        <span style={{ marginLeft: 'auto', textAlign: 'right', lineHeight: 1.1 }}>
+                                            <span style={{ display: 'block', fontSize: '30px', fontWeight: 800, color: '#7cb4ff' }}>{formatarData(dataTV)}</span>
+                                            <span style={{ display: 'block', fontSize: '16px', fontWeight: 600, color: '#9cc4ff', letterSpacing: '2px', textTransform: 'uppercase' }}>{diaSemana}</span>
+                                        </span>
+                                    </div>
+                                    {linhasTV.length === 0 && (
+                                        <div style={{ textAlign: 'center', padding: '60px 0', fontSize: '26px', fontWeight: 700, color: '#9cc4ff' }}>Nenhuma operação programada para esta data.</div>
+                                    )}
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                                        {linhasTV.map((l, i) => {
+                                            const op = l.op;
+                                            const si = infoStatus(l);
+                                            const stages = farolStages(l.item, farolConfig);
+                                            const docaTxt = String(op.doca || '').trim() || 'A DEFINIR';
+                                            const docaNaoDef = !String(op.doca || '').trim();
+                                            const apagada = l.item.status === 'finalizada' && !op.cargaCancelada;
+                                            return (
+                                                <div key={op.id || i} style={{ display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : 'rgba(96,165,250,.55)'), background: i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)', opacity: apagada ? 0.78 : 1, minHeight: '132px' }}>
+                                                    <div style={{ width: '230px', flexShrink: 0, background: si.docaBg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset -10px 0 24px rgba(0,0,0,.28), 0 0 26px ' + si.glow, borderRight: '3px solid rgba(255,255,255,.35)' }}>
+                                                        <div style={{ fontSize: '19px', fontWeight: 800, letterSpacing: '6px', opacity: .95 }}>🏢 DOCA</div>
+                                                        <div style={{ fontSize: docaNaoDef ? '34px' : (docaTxt.length > 4 ? '54px' : '84px'), fontWeight: 900, lineHeight: 1.05, textShadow: '0 3px 10px rgba(0,0,0,.45)', marginTop: docaNaoDef ? '10px' : 0 }}>{docaTxt}</div>
+                                                    </div>
+                                                    <div style={{ flex: 1, padding: '14px 18px', display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 0 }}>
+                                                        <div style={{ fontSize: '34px', fontWeight: 800, lineHeight: 1.1, textShadow: '0 2px 6px rgba(0,0,0,.35)' }}>{op.operacao || '(sem nome)'}</div>
+                                                        {l.destinos && <div style={{ fontSize: '17px', fontWeight: 600, color: '#9cc4ff', marginTop: '3px' }}>{l.destinos}</div>}
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '9px', flexWrap: 'wrap' }}>
+                                                            <span style={{ background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.3)', borderRadius: '10px', padding: '3px 12px', fontSize: '19px', fontWeight: 800, letterSpacing: '1.5px' }}>🚛 {op.placa || '—'}</span>
+                                                            <span style={{ background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.3)', borderRadius: '10px', padding: '3px 12px', fontSize: '19px', fontWeight: 800 }}>🎯 Meta {vz(op.meta)}</span>
+                                                            {op.mesaLV ? <span style={{ background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.3)', borderRadius: '10px', padding: '3px 12px', fontSize: '19px', fontWeight: 800 }}>🪑 Mesa {op.mesaLV}</span> : null}
+                                                        </div>
+                                                    </div>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 10px' }}>
+                                                        {[['📦', 'Volume', nFmt(op.vol)], ['🧾', 'NF', nFmt(op.nf)], ['🧊', 'Cubagem', cubFmt(op.cubagem)]].map(([ic, lb, v]) => (
+                                                            <div key={lb} style={{ width: '96px', textAlign: 'center', background: 'rgba(3,14,48,.65)', border: '1px solid rgba(96,165,250,.35)', borderRadius: '14px', padding: '8px 4px' }}>
+                                                                <div style={{ fontSize: '26px', fontWeight: 800, lineHeight: 1.1 }}>{v}</div>
+                                                                <div style={{ fontSize: '13px', fontWeight: 700, color: '#9cc4ff', marginTop: '3px' }}>{ic} {lb}</div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                    <div style={{ width: '270px', flexShrink: 0, padding: '12px 16px 12px 8px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
+                                                        <div style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', background: si.cor, border: '2px solid ' + si.borda, borderRadius: '14px', padding: '9px 6px', fontSize: '17px', fontWeight: 900, letterSpacing: '.5px', boxShadow: '0 0 14px ' + si.glow }}>{si.txt}</div>
+                                                        <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+                                                            {stages.map(s => (
+                                                                <div key={s.label} style={{ textAlign: 'center', width: '56px' }}>
+                                                                    <div style={{ width: '24px', height: '24px', borderRadius: '50%', margin: '0 auto', background: FAROL_COR_HEX[s.color] || '#d1d5db', boxShadow: s.color === 'cinza' ? 'none' : '0 0 10px ' + (FAROL_COR_HEX[s.color] || '#fff'), border: '2px solid rgba(255,255,255,.55)' }} />
+                                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#cfe0ff', marginTop: '4px' }}>{s.label}</div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                                <div style={{ margin: '24px 22px 0 22px', height: '60px', border: '2px solid rgba(70,140,255,.7)', borderRadius: '30px', background: 'rgba(3,14,48,.9)', boxShadow: '0 0 20px rgba(40,110,255,.4)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0 34px', gap: '14px' }}>
+                                    <span style={{ color: '#3b82f6', fontSize: '26px', fontWeight: 900, fontStyle: 'italic', letterSpacing: '2px' }}>////</span>
+                                    <span style={{ color: '#7cb4ff', fontSize: '19px', fontWeight: 800, letterSpacing: '5px' }}>- EFICIÊNCIA EM CADA OPERAÇÃO</span>
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                     {cardSelecionado && (
                         <FarolDetalheModal
