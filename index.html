@@ -3243,6 +3243,8 @@
             const [limpandoFinalizadas, setLimpandoFinalizadas] = useState(false);
             const [subAbaFarol, setSubAbaFarol] = useState('painel'); // 'painel' | 'indicadores'
             const [gerandoTV, setGerandoTV] = useState(false);
+            const [apresentandoTV, setApresentandoTV] = useState(false);
+            const [imgTV, setImgTV] = useState(null);
 
             const farolMapa = useMemo(() => {
                 const mapa = {};
@@ -3472,6 +3474,44 @@
                 }
             };
 
+            // ===== Apresentação em tela cheia do Painel TV (sem baixar arquivo) =====
+            const capturarPainelTVUrl = async () => {
+                const el = document.getElementById('faroltp-tv-poster');
+                if (!el || typeof html2canvas === 'undefined') throw new Error('Painel TV indisponível.');
+                const canvas = await html2canvas(el, {
+                    scale: 2, backgroundColor: '#020a22', logging: false, useCORS: true,
+                    width: 1376, height: el.offsetHeight, windowWidth: 1376,
+                    onclone: (docClone) => {
+                        const c = docClone.getElementById('faroltp-tv-poster');
+                        if (c) { c.style.position = 'absolute'; c.style.left = '0px'; c.style.top = '0px'; }
+                    }
+                });
+                return canvas.toDataURL('image/png');
+            };
+            const abrirApresentacaoTV = () => {
+                setImgTV(null);
+                setApresentandoTV(true);
+                try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+            };
+            const fecharApresentacaoTV = () => {
+                setApresentandoTV(false);
+                try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch (e) {}
+            };
+            useEffect(() => {
+                if (!apresentandoTV) return;
+                let vivo = true;
+                const gerar = async () => {
+                    try { const url = await capturarPainelTVUrl(); if (vivo) setImgTV(url); } catch (e) { console.warn('Painel TV:', e); }
+                };
+                gerar();
+                const timer = setInterval(gerar, 30000); // mantém o status atualizado enquanto apresenta
+                const onKey = (e) => { if (e.key === 'Escape') fecharApresentacaoTV(); };
+                const onFs = () => { if (!document.fullscreenElement) setApresentandoTV(false); };
+                window.addEventListener('keydown', onKey);
+                document.addEventListener('fullscreenchange', onFs);
+                return () => { vivo = false; clearInterval(timer); window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); };
+            }, [apresentandoTV]);
+
             const cardSelecionado = operacaoAberta ? linhas.find(l => l.op.id === operacaoAberta) : null;
 
             return (
@@ -3493,6 +3533,12 @@
                                 className="mt-2 px-4 py-2 rounded-xl font-bold text-sm text-white disabled:opacity-50"
                                 style={{background: 'linear-gradient(135deg,#2563eb,#1e3a8a)', boxShadow: '0 4px 12px rgba(37,99,235,.35)', cursor: (gerandoTV || linhasTV.length === 0) ? 'not-allowed' : 'pointer'}}>
                                 {gerandoTV ? '⏳ Gerando painel...' : '📺 Baixar Painel TV (Docas do dia)'}
+                            </button>
+                            <button type="button" onClick={abrirApresentacaoTV} disabled={linhasTV.length === 0}
+                                title={linhasTV.length === 0 ? 'Não há operações nesta data' : 'Abre o painel em tela cheia para apresentar na TV (Esc para sair)'}
+                                className="mt-2 ml-2 px-4 py-2 rounded-xl font-bold text-sm text-white disabled:opacity-50"
+                                style={{background: 'linear-gradient(135deg,#16a34a,#166534)', boxShadow: '0 4px 12px rgba(22,163,74,.35)', cursor: linhasTV.length === 0 ? 'not-allowed' : 'pointer'}}>
+                                ▶️ Apresentar Painel TV
                             </button>
                         </div>
                         {isAdmin && (
@@ -3728,6 +3774,16 @@
                             </div>
                         );
                     })()}
+
+                    {apresentandoTV && (
+                        <div onClick={fecharApresentacaoTV} style={{ position: 'fixed', inset: 0, zIndex: 99999, background: '#020a22', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'none' }}>
+                            {imgTV
+                                ? <img src={imgTV} alt="Painel TV — Docas do dia" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }} />
+                                : <div style={{ color: '#7cb4ff', fontSize: '28px', fontWeight: 800 }}>⏳ Preparando apresentação...</div>}
+                            <button type="button" onClick={(e) => { e.stopPropagation(); fecharApresentacaoTV(); }} title="Sair da apresentação (Esc)"
+                                style={{ position: 'absolute', top: 12, right: 12, background: 'rgba(255,255,255,.14)', color: '#fff', border: '1px solid rgba(255,255,255,.35)', borderRadius: 10, padding: '6px 14px', fontWeight: 800, fontSize: 14, cursor: 'pointer', opacity: .35 }}>✕ Sair</button>
+                        </div>
+                    )}
 
                     {cardSelecionado && (
                         <FarolDetalheModal
