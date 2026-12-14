@@ -3226,6 +3226,44 @@
             );
         }
 
+        // ===== Painel TV: ajusta o layout ao tamanho da tela, sem cortar informações =====
+        function AjusteTelaTV({ children }) {
+            const ref = React.useRef(null);
+            const ajustar = () => {
+                const caixa = ref.current;
+                const painel = caixa && caixa.firstElementChild;
+                const lista = painel && painel.querySelector('[data-tv-lista]');
+                if (!lista) return;
+                const vw = caixa.clientWidth, vh = caixa.clientHeight;
+                const medir = (colunas) => {
+                    lista.style.display = 'grid';
+                    lista.style.gridTemplateColumns = 'repeat(' + colunas + ', minmax(0, 1fr))';
+                    const min = colunas === 1 ? 1376 : 2500;
+                    let w = min;
+                    for (let i = 0; i < 4; i++) {
+                        painel.style.width = w + 'px';
+                        w = Math.max(min, Math.ceil(painel.offsetHeight * vw / vh));
+                    }
+                    painel.style.width = w + 'px';
+                    const h = painel.offsetHeight;
+                    return { colunas, w, h, escala: Math.min(vw / w, vh / h) };
+                };
+                let melhor = medir(1);
+                if (lista.children.length > 1) { const duas = medir(2); if (duas.escala > melhor.escala) melhor = duas; }
+                const r = medir(melhor.colunas);
+                painel.style.transformOrigin = '0 0';
+                painel.style.transform = 'scale(' + r.escala + ')';
+                painel.style.left = ((vw - r.w * r.escala) / 2) + 'px';
+                painel.style.top = ((vh - r.h * r.escala) / 2) + 'px';
+            };
+            React.useLayoutEffect(ajustar);
+            React.useEffect(() => {
+                window.addEventListener('resize', ajustar);
+                return () => window.removeEventListener('resize', ajustar);
+            }, []);
+            return <div ref={ref} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>{children}</div>;
+        }
+
         function FarolOperacionalTP({ operacoes, farolTP, farolConfig, user, isAdmin, meuPerfilFarolTP, perfisFarolTP, onAtualizar, onSetPerfil, onRemoverPerfil, onSalvarConfig, onLimparFinalizadas }) {
             const podeExpedicao = isAdmin || meuPerfilFarolTP === 'EXPEDICAO_TP';
             const podeAdm = isAdmin || meuPerfilFarolTP === 'ADM_OPERACIONAL_TP';
@@ -3244,7 +3282,6 @@
             const [subAbaFarol, setSubAbaFarol] = useState('painel'); // 'painel' | 'indicadores'
             const [gerandoTV, setGerandoTV] = useState(false);
             const [apresentandoTV, setApresentandoTV] = useState(false);
-            const [imgTV, setImgTV] = useState(null);
 
             const farolMapa = useMemo(() => {
                 const mapa = {};
@@ -3475,21 +3512,7 @@
             };
 
             // ===== Apresentação em tela cheia do Painel TV (sem baixar arquivo) =====
-            const capturarPainelTVUrl = async () => {
-                const el = document.getElementById('faroltp-tv-poster');
-                if (!el || typeof html2canvas === 'undefined') throw new Error('Painel TV indisponível.');
-                const canvas = await html2canvas(el, {
-                    scale: 2, backgroundColor: '#020a22', logging: false, useCORS: true,
-                    width: 1376, height: el.offsetHeight, windowWidth: 1376,
-                    onclone: (docClone) => {
-                        const c = docClone.getElementById('faroltp-tv-poster');
-                        if (c) { c.style.position = 'absolute'; c.style.left = '0px'; c.style.top = '0px'; }
-                    }
-                });
-                return canvas.toDataURL('image/png');
-            };
             const abrirApresentacaoTV = () => {
-                setImgTV(null);
                 setApresentandoTV(true);
                 try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
             };
@@ -3499,17 +3522,11 @@
             };
             useEffect(() => {
                 if (!apresentandoTV) return;
-                let vivo = true;
-                const gerar = async () => {
-                    try { const url = await capturarPainelTVUrl(); if (vivo) setImgTV(url); } catch (e) { console.warn('Painel TV:', e); }
-                };
-                gerar();
-                const timer = setInterval(gerar, 30000); // mantém o status atualizado enquanto apresenta
                 const onKey = (e) => { if (e.key === 'Escape') fecharApresentacaoTV(); };
                 const onFs = () => { if (!document.fullscreenElement) setApresentandoTV(false); };
                 window.addEventListener('keydown', onKey);
                 document.addEventListener('fullscreenchange', onFs);
-                return () => { vivo = false; clearInterval(timer); window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); };
+                return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); };
             }, [apresentandoTV]);
 
             const cardSelecionado = operacaoAberta ? linhas.find(l => l.op.id === operacaoAberta) : null;
@@ -3671,7 +3688,7 @@
                     </>
                     )}
 
-                    {/* PAINEL TV (fora da tela; usado só para gerar a imagem das docas do dia) */}
+                    {/* PAINEL TV: fora da tela para "Baixar"; ao vivo e ajustado à tela em "Apresentar" */}
                     {(() => {
                         const cubFmt = (v) => (Math.round((parseFloat(v) || 0) * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                         const nFmt = (n) => (Number(n) || 0).toLocaleString('pt-BR');
@@ -3695,9 +3712,9 @@
                             return { txt: l.info.etapa, cor: '#475569', borda: '#cbd5e1', docaBg: 'linear-gradient(160deg,#3b82f6,#1e3a8a)', glow: 'rgba(59,130,246,.6)' };
                         };
                         const diaSemana = (() => { try { const t = new Date(dataTV + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); } catch (e) { return ''; } })();
-                        return (
-                            <div id="faroltp-tv-poster" style={{ position: 'fixed', left: '-20000px', top: 0, width: '1376px', minHeight: '774px', background: 'radial-gradient(ellipse at 50% 0%, #0b2a7a 0%, #04123a 38%, #020a22 100%)', fontFamily: '"Segoe UI", Arial, sans-serif', color: '#fff', paddingBottom: '26px', overflow: 'hidden' }}>
-                                <img src={POSTER_HEADER_IMG} alt="" style={{ display: 'block', width: '1376px', height: 'auto' }} />
+                        const renderPainel = (tv) => (
+                            <div id={tv ? undefined : 'faroltp-tv-poster'} style={{ position: tv ? 'absolute' : 'fixed', left: tv ? 0 : '-20000px', top: 0, width: '1376px', minHeight: tv ? 0 : '774px', textAlign: 'left', background: 'radial-gradient(ellipse at 50% 0%, #0b2a7a 0%, #04123a 38%, #020a22 100%)', fontFamily: '"Segoe UI", Arial, sans-serif', color: '#fff', paddingBottom: '26px', overflow: 'hidden' }}>
+                                <img src={POSTER_HEADER_IMG} alt="" style={tv ? { display: 'block', width: '100%', height: '190px', objectFit: 'contain' } : { display: 'block', width: '1376px', height: 'auto' }} />
                                 <div style={{ display: 'flex', gap: '24px', padding: '8px 22px 0 22px' }}>
                                     {cards.map((c, i) => (
                                         <div key={i} style={{ flex: 1, height: '116px', borderRadius: '22px', background: c.bg, border: '2px solid ' + c.bd, boxShadow: '0 0 22px rgba(80,140,255,.45)', display: 'flex', alignItems: 'center', padding: '0 14px', boxSizing: 'border-box' }}>
@@ -3722,7 +3739,7 @@
                                     {linhasTV.length === 0 && (
                                         <div style={{ textAlign: 'center', padding: '60px 0', fontSize: '26px', fontWeight: 700, color: '#9cc4ff' }}>Nenhuma operação programada para esta data.</div>
                                     )}
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                                    <div data-tv-lista="" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                                         {linhasTV.map((l, i) => {
                                             const op = l.op;
                                             const si = infoStatus(l);
@@ -3737,7 +3754,7 @@
                                                         <div style={{ width: '100%', textAlign: 'center', height: '84px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: docaNaoDef ? '34px' : (docaTxt.length > 4 ? '54px' : '84px'), fontWeight: 900, lineHeight: '84px', textShadow: '0 3px 10px rgba(0,0,0,.45)' }}>{docaTxt}</div>
                                                     </div>
                                                     <div style={{ flex: 1, padding: '14px 18px', display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 0 }}>
-                                                        <div style={{ fontSize: '34px', fontWeight: 800, lineHeight: 1.1, textShadow: '0 2px 6px rgba(0,0,0,.35)' }}>{op.operacao || '(sem nome)'}</div>
+                                                        <div style={{ fontSize: '34px', fontWeight: 800, lineHeight: 1.1, textShadow: '0 2px 6px rgba(0,0,0,.35)', overflowWrap: tv ? 'anywhere' : 'normal' }}>{tv ? String(op.operacao || '(sem nome)').replace(/\//g, '/\u200B') : (op.operacao || '(sem nome)')}</div>
                                                         {l.destinos && <div style={{ fontSize: '17px', fontWeight: 600, color: '#9cc4ff', marginTop: '3px' }}>{l.destinos}</div>}
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '9px', flexWrap: 'wrap' }}>
                                                             <span style={{ background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.3)', borderRadius: '10px', padding: '3px 12px', fontSize: '19px', fontWeight: 800, letterSpacing: '1.5px' }}>🚛 {op.placa || '—'}</span>
@@ -3751,11 +3768,11 @@
                                                             </div>
                                                         ))}
                                                     </div>
-                                                    <div style={{ width: '270px', flexShrink: 0, padding: '12px 16px 12px 8px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
+                                                    <div style={{ width: tv ? '340px' : '270px', flexShrink: 0, padding: '12px 16px 12px 8px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
                                                         <div style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', background: si.cor, border: '2px solid ' + si.borda, borderRadius: '14px', padding: '9px 6px', fontSize: '17px', fontWeight: 900, letterSpacing: '.5px', boxShadow: '0 0 14px ' + si.glow }}>{si.txt}</div>
                                                         <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
                                                             {stages.map(s => (
-                                                                <div key={s.label} style={{ textAlign: 'center', width: '56px' }}>
+                                                                <div key={s.label} style={{ textAlign: 'center', width: tv ? '72px' : '56px' }}>
                                                                     <div style={{ width: '24px', height: '24px', borderRadius: '50%', margin: '0 auto', background: FAROL_COR_HEX[s.color] || '#d1d5db', boxShadow: s.color === 'cinza' ? 'none' : '0 0 10px ' + (FAROL_COR_HEX[s.color] || '#fff'), border: '2px solid rgba(255,255,255,.55)' }} />
                                                                     <div style={{ fontSize: '11px', fontWeight: 700, color: '#cfe0ff', marginTop: '4px' }}>{s.label}</div>
                                                                 </div>
@@ -3773,17 +3790,19 @@
                                 </div>
                             </div>
                         );
-                    })()}
-
-                    {apresentandoTV && (
+                        return (
+                            <>
+                                {renderPainel(false)}
+                                {apresentandoTV && (
                         <div onClick={fecharApresentacaoTV} style={{ position: 'fixed', inset: 0, zIndex: 99999, background: '#020a22', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'none' }}>
-                            {imgTV
-                                ? <img src={imgTV} alt="Painel TV — Docas do dia" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }} />
-                                : <div style={{ color: '#7cb4ff', fontSize: '28px', fontWeight: 800 }}>⏳ Preparando apresentação...</div>}
+                            <AjusteTelaTV>{renderPainel(true)}</AjusteTelaTV>
                             <button type="button" onClick={(e) => { e.stopPropagation(); fecharApresentacaoTV(); }} title="Sair da apresentação (Esc)"
                                 style={{ position: 'absolute', top: 12, right: 12, background: 'rgba(255,255,255,.14)', color: '#fff', border: '1px solid rgba(255,255,255,.35)', borderRadius: 10, padding: '6px 14px', fontWeight: 800, fontSize: 14, cursor: 'pointer', opacity: .35 }}>✕ Sair</button>
                         </div>
                     )}
+                            </>
+                        );
+                    })()}
 
                     {cardSelecionado && (
                         <FarolDetalheModal
