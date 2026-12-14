@@ -18265,7 +18265,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                     const f2 = v => cpNum(v).toFixed(2), rs = v => 'R$ ' + (cpNum(v) ? cpNum(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-');
                                     const cinza = { background: '#e5e7eb', fontWeight: 700 };
                                     const tg = (carga.find(i => i.tg) || {}).tg;
-                                    const salvarMesa = (i, e) => { const mesa = e.target.value.replace(/\D/g, ''); if (mesa !== (i.mesa || '')) gravar({ [i.pre]: { mesa } }); };
+                                    const salvarMesa = (i, e) => { const mesa = e.target.value.toUpperCase().replace(/[^A-Z0-9+ -]/g, '').trim(); if (mesa !== (i.mesa || '')) gravar({ [i.pre]: { mesa } }); };
                                     const totais = (arr, og, rotulo) => {
                                         const som = k => arr.reduce((t, i) => t + cpNum(i[k]), 0);
                                         return (
@@ -18310,8 +18310,8 @@ if(/[?&]_v=\d+/.test(location.search)){
                                                                 return (
                                                                     <tr key={i.pre}>
                                                                         <td className="border p-1" style={azul}>
-                                                                            <input key={i.mesa || ''} defaultValue={i.mesa || ''} placeholder="Nº" inputMode="numeric" aria-label={'Mesa do pré ' + i.pre} className="border rounded text-center font-bold" style={{ width: 60 }}
-                                                                                onInput={e => { e.target.value = e.target.value.replace(/\D/g, ''); }}
+                                                                            <input key={i.mesa || ''} defaultValue={i.mesa || ''} placeholder="Nº" title="Nº da mesa ou descrição (ex.: LM+LB)" aria-label={'Mesa do pré ' + i.pre} className="border rounded text-center font-bold" style={{ width: 60 }}
+                                                                                onInput={e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9+ -]/g, ''); }}
                                                                                 onBlur={e => salvarMesa(i, e)}
                                                                                 onKeyDown={e => e.key === 'Enter' && e.target.blur()} />
                                                                         </td>
