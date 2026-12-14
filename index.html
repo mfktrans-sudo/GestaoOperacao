@@ -18104,7 +18104,7 @@ if(/[?&]_v=\d+/.test(location.search)){
             };
             const reabrirCarga = async carga => {
                 if (!vigente || !window.confirm('Reabrir todos os prés ticados desta carga?')) return;
-                const parte = {}; carga.filter(i => i.ok).forEach(i => parte[i.pre] = { ok: false, hora: '', por: '' });
+                const parte = {}; carga.filter(i => i.ok).forEach(i => parte[i.pre] = { ok: false, hora: '', por: '', resp: '' });
                 if (await gravar(parte)) setMsg('↩ Carga reaberta.');
             };
             const salvarEdicao = async () => {
@@ -18159,8 +18159,8 @@ if(/[?&]_v=\d+/.test(location.search)){
             };
 
             const ticar = i => gravar({ [i.pre]: i.ok
-                ? { ok: false, hora: '', por: '' }
-                : { ok: true, hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), por: usuario || '' } });
+                ? { ok: false, hora: '', por: '', resp: '' }
+                : { ok: true, hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), por: usuario || '', resp: String(resp[chaveResp(i.grupo)] || '').trim() } });
 
             const todos = Object.values(itens);
             const feitos = todos.filter(i => i.ok).length;
@@ -18325,7 +18325,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                                                                 {vigente && <button onClick={() => excluirLinha(i)} className="font-bold rounded px-2 py-1 text-white" style={{ background: '#dc2626' }}>🗑 Excluir</button>}
                                                                             </div>
                                                                         </td>
-                                                                        <td className="border p-1" style={azul}>{i.ok ? `${i.hora} · Mesa ${i.mesa || '—'} · ${(i.por || '').split('@')[0]}` : ''}</td>
+                                                                        <td className="border p-1" style={azul}>{i.ok ? `${i.hora} · Mesa ${i.mesa || '—'} · ${i.resp || resp[chaveResp(i.grupo)] || (i.por || '').split('@')[0]}` : ''}</td>
                                                                     </tr>
                                                                 );
                                                             })}
@@ -18359,7 +18359,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                                         <td className="border p-1" style={azul}>
                                                             <button onClick={() => ticar(i)} disabled={i.ok && !vigente} title={i.ok && !vigente ? 'Só no dia vigente' : ''} className="font-bold rounded px-3 py-1 text-white" style={{ background: i.ok ? '#d97706' : '#2563eb', opacity: (i.ok && !vigente) ? 0.5 : 1 }}>{i.ok ? '↩ Reabrir' : '✔ Confirmar'}</button>
                                                         </td>
-                                                        <td className="border p-1" style={azul}>{i.ok ? `${i.hora} ${(i.por || '').split('@')[0]}` : ''}</td>
+                                                        <td className="border p-1" style={azul}>{i.ok ? `${i.hora} ${i.resp || resp[chaveResp(i.grupo)] || (i.por || '').split('@')[0]}` : ''}</td>
                                                     </tr>
                                                 );
                                             })}
