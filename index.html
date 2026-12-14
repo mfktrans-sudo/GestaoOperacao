@@ -3,6 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+/* Aberta pelo botao "Atualizar agora" de uma copia antiga guardada no navegador (?_v=): renova a copia do endereco normal. */
+if(/[?&]_v=\d+/.test(location.search)){
+  var base=location.href.split('#')[0].split('?')[0];
+  fetch(base,{cache:'reload'}).then(function(r){ if(r.ok) return r.text().then(function(){ history.replaceState(null,'',base+location.hash); }); }).catch(function(){});
+}
+</script>
     <title>Sistema de Gestão de Operações - Com Filtros Avançados</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
