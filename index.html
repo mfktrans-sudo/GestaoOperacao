@@ -3758,6 +3758,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                         const renderPainel = (tv) => (
                             <div id={tv ? undefined : 'faroltp-tv-poster'} style={{ position: tv ? 'absolute' : 'fixed', left: tv ? 0 : '-20000px', top: 0, width: '1376px', minHeight: tv ? 0 : '774px', textAlign: 'left', background: 'radial-gradient(ellipse at 50% 0%, #0b2a7a 0%, #04123a 38%, #020a22 100%)', fontFamily: '"Segoe UI", Arial, sans-serif', color: '#fff', paddingBottom: '26px', overflow: 'hidden' }}>
                                 {tv && <style>{TV_CSS_ETAPAS}</style>}
+                                {tv && <style>{'@keyframes farolCargaPulsaVerde{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.35),0 0 6px rgba(34,197,94,.35)}50%{box-shadow:0 0 0 5px rgba(34,197,94,.95),0 0 28px 8px rgba(34,197,94,.75)}}.farol-carga-finalizada{animation:farolCargaPulsaVerde 1.6s ease-in-out infinite}'}</style>}
                                 <img src={POSTER_HEADER_IMG} alt="" style={tv ? { display: 'block', width: '100%', height: '190px', objectFit: 'contain' } : { display: 'block', width: '1376px', height: 'auto' }} />
                                 <div style={{ display: 'flex', gap: '24px', padding: '8px 22px 0 22px' }}>
                                     {cards.map((c, i) => (
@@ -3794,7 +3795,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                             const docaNaoDef = !String(op.doca || '').trim();
                                             const apagada = item.status === 'finalizada' && !op.cargaCancelada;
                                             return (
-                                                <div key={op.id || i} style={{ display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : 'rgba(96,165,250,.55)'), background: i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)', opacity: apagada ? 0.78 : 1, minHeight: '132px' }}>
+                                                <div key={op.id || i} className={tv && !op.cargaCancelada && ['carregamento_finalizado', 'aguardando_transporte', 'finalizada'].includes(item.status) ? 'farol-carga-finalizada' : undefined} style={{ display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : 'rgba(96,165,250,.55)'), background: i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)', opacity: apagada ? 0.78 : 1, minHeight: '132px' }}>
                                                     <div style={{ width: '230px', flexShrink: 0, background: si.docaBg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset -10px 0 24px rgba(0,0,0,.28), 0 0 26px ' + si.glow, borderRight: '3px solid rgba(255,255,255,.35)' }}>
                                                         <div style={{ width: '100%', textAlign: 'center', fontSize: '19px', fontWeight: 800, letterSpacing: '6px', opacity: .95, height: '26px', lineHeight: '26px', marginBottom: '6px' }}>🏢 DOCA</div>
                                                         <div style={{ width: '100%', textAlign: 'center', height: '84px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: docaNaoDef ? '34px' : (docaTxt.length > 4 ? '54px' : '84px'), fontWeight: 900, lineHeight: '84px', textShadow: '0 3px 10px rgba(0,0,0,.45)' }}>{docaTxt}</div>
@@ -3803,7 +3804,24 @@ if(/[?&]_v=\d+/.test(location.search)){
                                                         <div style={{ fontSize: '34px', fontWeight: 800, lineHeight: 1.1, textShadow: '0 2px 6px rgba(0,0,0,.35)', overflowWrap: tv ? 'anywhere' : 'normal' }}>{tv ? String(op.operacao || '(sem nome)').replace(/\//g, '/\u200B') : (op.operacao || '(sem nome)')}</div>
                                                         {l.destinos && <div style={{ fontSize: '17px', fontWeight: 600, color: '#9cc4ff', marginTop: '3px' }}>{l.destinos}</div>}
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '9px', flexWrap: 'wrap' }}>
-                                                            <span style={{ background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.3)', borderRadius: '10px', padding: '3px 12px', fontSize: '19px', fontWeight: 800, letterSpacing: '1.5px' }}>🚛 {op.placa || '—'}</span>
+                                                            {op.placa ? (
+                                                                <span style={{ display: 'inline-block', width: '142px', background: '#fff', border: '2px solid #cbd5e1', borderRadius: '7px', overflow: 'hidden', boxShadow: '0 2px 6px rgba(0,0,0,.45)' }}>
+                                                                    <span style={{ display: 'block', position: 'relative', height: '14px', background: '#0b3a9e', color: '#fff', fontSize: '9px', fontWeight: 800, lineHeight: '14px', letterSpacing: '1.5px', textAlign: 'center' }}>
+                                                                        BRASIL
+                                                                        <svg width="15" height="10" viewBox="0 0 15 10" style={{ position: 'absolute', right: '5px', top: '2px' }}>
+                                                                            <rect width="15" height="10" fill="#009b3a" />
+                                                                            <polygon points="7.5,1 14,5 7.5,9 1,5" fill="#fedf00" />
+                                                                            <circle cx="7.5" cy="5" r="2.2" fill="#002776" />
+                                                                        </svg>
+                                                                    </span>
+                                                                    <span style={{ display: 'block', position: 'relative', height: '32px', color: '#0a0a0a', textAlign: 'center', fontFamily: '"DIN Alternate", "Bahnschrift", "Arial Narrow", Arial, sans-serif', fontSize: String(op.placa).length > 8 ? '18px' : '26px', fontWeight: 900, lineHeight: '32px', letterSpacing: '1px', paddingLeft: '10px', whiteSpace: 'nowrap', textTransform: 'uppercase' }}>
+                                                                        <span style={{ position: 'absolute', left: '4px', bottom: '2px', fontSize: '8px', fontWeight: 900, lineHeight: '8px', letterSpacing: 0 }}>BR</span>
+                                                                        {op.placa}
+                                                                    </span>
+                                                                </span>
+                                                            ) : (
+                                                                <span style={{ background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.3)', borderRadius: '10px', padding: '3px 12px', fontSize: '19px', fontWeight: 800, letterSpacing: '1.5px' }}>🚛 —</span>
+                                                            )}
                                                         </div>
                                                     </div>
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 10px' }}>
