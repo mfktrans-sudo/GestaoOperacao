@@ -3746,12 +3746,12 @@ if(/[?&]_v=\d+/.test(location.search)){
                         const infoStatus = (l) => {
                             if (l.op.cargaCancelada) return { txt: '🚫 CARGA CANCELADA', cor: '#dc2626', borda: '#fecaca', docaBg: 'linear-gradient(160deg,#ef4444,#7f1d1d)', glow: 'rgba(239,68,68,.55)' };
                             const st = l.item.status || 'aguardando_conferencia';
-                            if (st === 'carregamento_andamento') return { txt: '🚛 CARREGANDO AGORA', cor: '#16a34a', borda: '#86efac', docaBg: 'linear-gradient(160deg,#22c55e,#166534)', glow: 'rgba(34,197,94,.75)' };
+                            if (st === 'carregamento_andamento') return { txt: '🚛 CARREGANDO AGORA', cor: '#ea580c', borda: '#fed7aa', docaBg: 'linear-gradient(160deg,#fb923c,#c2410c 55%,#7c2d12)', glow: 'rgba(251,146,60,.75)' };
                             if (st === 'romaneado') return { txt: '📋 PRONTO P/ CARREGAR', cor: '#0891b2', borda: '#67e8f9', docaBg: 'linear-gradient(160deg,#22d3ee,#0e7490)', glow: 'rgba(34,211,238,.65)' };
                             if (st === 'aguardando_conferencia') return { txt: '🔎 EM CONFERÊNCIA', cor: '#d97706', borda: '#fde68a', docaBg: 'linear-gradient(160deg,#3b82f6,#1e3a8a)', glow: 'rgba(59,130,246,.6)' };
                             if (st === 'aguardando_romaneio') return { txt: '🧾 AGUARDANDO ROMANEIO', cor: '#d97706', borda: '#fde68a', docaBg: 'linear-gradient(160deg,#3b82f6,#1e3a8a)', glow: 'rgba(59,130,246,.6)' };
-                            if (st === 'carregamento_finalizado' || st === 'aguardando_transporte') return { txt: '🔒 AGUARDANDO LACRE', cor: '#7c3aed', borda: '#ddd6fe', docaBg: 'linear-gradient(160deg,#8b5cf6,#4c1d95)', glow: 'rgba(139,92,246,.6)' };
-                            if (st === 'finalizada') return { txt: '✅ FINALIZADA', cor: '#15803d', borda: '#86efac', docaBg: 'linear-gradient(160deg,#4b6a8f,#1f2f4d)', glow: 'rgba(100,130,170,.35)' };
+                            if (st === 'carregamento_finalizado' || st === 'aguardando_transporte') return { txt: '🔒 AGUARDANDO LACRE', cor: '#7c3aed', borda: '#ddd6fe', docaBg: 'linear-gradient(160deg,#4ade80 0%,#16a34a 55%,#14532d 100%)', glow: 'rgba(74,222,128,.8)' };
+                            if (st === 'finalizada') return { txt: '✅ FINALIZADA', cor: '#15803d', borda: '#86efac', docaBg: 'linear-gradient(160deg,#34d399,#15803d 55%,#14532d)', glow: 'rgba(52,211,153,.35)' };
                             return { txt: l.info.etapa, cor: '#475569', borda: '#cbd5e1', docaBg: 'linear-gradient(160deg,#3b82f6,#1e3a8a)', glow: 'rgba(59,130,246,.6)' };
                         };
                         const diaSemana = (() => { try { const t = new Date(dataTV + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); } catch (e) { return ''; } })();
@@ -3798,8 +3798,18 @@ if(/[?&]_v=\d+/.test(location.search)){
                                             const docaNaoDef = !String(op.doca || '').trim();
                                             const apagada = item.status === 'finalizada' && !op.cargaCancelada;
                                             return (
-                                                <div key={op.id || i} className={tv && !op.cargaCancelada && ['carregamento_finalizado', 'aguardando_transporte', 'finalizada'].includes(item.status) ? 'farol-carga-finalizada' + (carFim ? ' farol-car-fim' : '') : undefined} style={{ display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : carFim ? '#4ade80' : 'rgba(96,165,250,.55)'), background: carFim ? 'linear-gradient(90deg, rgba(22,163,74,.42), rgba(8,28,88,.6) 75%)' : (i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)'), opacity: apagada ? 0.78 : 1, height: '150px' }}>
-                                                    <div style={{ width: '230px', flexShrink: 0, background: si.docaBg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset -10px 0 24px rgba(0,0,0,.28), 0 0 26px ' + si.glow, borderRight: '3px solid rgba(255,255,255,.35)' }}>
+                                                <div key={op.id || i} style={{ position: 'relative', paddingBottom: '26px' }}>
+                                                    <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '40px', zIndex: 0, pointerEvents: 'none' }}>
+                                                        <div style={{ position: 'absolute', left: '24px', right: '24px', bottom: '12px', height: '16px', background: 'linear-gradient(180deg,#334155,#020617)', borderRadius: '0 0 8px 8px', boxShadow: '0 0 10px rgba(0,0,0,.6)' }} />
+                                                        {[{ l: '60px' }, { l: '150px' }, { r: '46px' }, { r: '106px' }, { r: '166px' }].map((p, k) => (
+                                                            <div key={k} style={{ position: 'absolute', bottom: 0, width: '40px', height: '40px', borderRadius: '50%', boxSizing: 'border-box', border: '2px solid #0b1220', background: 'radial-gradient(circle, #e2e8f0 0%, #e2e8f0 14%, #64748b 15%, #64748b 30%, #0f172a 31%, #0f172a 62%, #020617 63%)', boxShadow: '0 2px 8px rgba(0,0,0,.7)', ...(p.l ? { left: p.l } : { right: p.r }) }} />
+                                                        ))}
+                                                    </div>
+                                                <div className={tv && !op.cargaCancelada && ['carregamento_finalizado', 'aguardando_transporte', 'finalizada'].includes(item.status) ? 'farol-carga-finalizada' + (carFim ? ' farol-car-fim' : '') : undefined} style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : carFim ? '#4ade80' : 'rgba(96,165,250,.55)'), background: carFim ? 'linear-gradient(90deg, rgba(22,163,74,.42), rgba(8,28,88,.6) 75%)' : (i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)'), opacity: apagada ? 0.78 : 1, height: '150px' }}>
+                                                    <div style={{ position: 'relative', width: '230px', flexShrink: 0, background: 'linear-gradient(180deg, rgba(255,255,255,.30) 0%, rgba(255,255,255,0) 38%, rgba(0,0,0,.28) 100%), ' + si.docaBg, borderRadius: '46px 0 0 0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset -10px 0 24px rgba(0,0,0,.28), 0 0 26px ' + si.glow, borderRight: '4px solid rgba(2,10,34,.95)' }}>
+                                                        <div aria-hidden="true" style={{ position: 'absolute', top: '10px', right: '10px', width: '34px', height: '28px', borderRadius: '4px 14px 4px 4px', border: '2px solid rgba(255,255,255,.55)', background: 'linear-gradient(135deg, rgba(200,235,255,.85), rgba(30,80,150,.7))', boxSizing: 'border-box', pointerEvents: 'none' }} />
+                                                        <div aria-hidden="true" style={{ position: 'absolute', top: '5px', left: '84px', display: 'flex', gap: '8px', pointerEvents: 'none' }}>{[0, 1, 2].map(k => <span key={k} style={{ width: '12px', height: '5px', borderRadius: '3px', background: '#fde68a', boxShadow: '0 0 8px #fbbf24' }} />)}</div>
+                                                        <div aria-hidden="true" style={{ position: 'absolute', left: '9px', bottom: '14px', width: '15px', height: '15px', borderRadius: '50%', background: '#fef9c3', boxShadow: '0 0 12px 4px rgba(254,240,138,.9)', pointerEvents: 'none' }} />
                                                         <div style={{ width: '100%', textAlign: 'center', fontSize: '19px', fontWeight: 800, letterSpacing: '6px', opacity: .95, height: '26px', lineHeight: '26px', marginBottom: '6px' }}>🏢 DOCA</div>
                                                         <div style={{ width: '100%', textAlign: 'center', height: '84px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: docaNaoDef ? '34px' : (docaTxt.length > 4 ? '54px' : '84px'), fontWeight: 900, lineHeight: '84px', textShadow: '0 3px 10px rgba(0,0,0,.45)' }}>{docaTxt}</div>
                                                     </div>
@@ -3856,6 +3866,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                                             ))}
                                                         </div>
                                                     </div>
+                                                </div>
                                                 </div>
                                             );
                                         })}
