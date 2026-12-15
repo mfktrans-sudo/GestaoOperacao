@@ -3755,6 +3755,8 @@ if(/[?&]_v=\d+/.test(location.search)){
                             return { txt: l.info.etapa, cor: '#475569', borda: '#cbd5e1', docaBg: 'linear-gradient(160deg,#3b82f6,#1e3a8a)', glow: 'rgba(59,130,246,.6)' };
                         };
                         const diaSemana = (() => { try { const t = new Date(dataTV + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); } catch (e) { return ''; } })();
+                        const maiorNomeTV = linhasTV.reduce((m, l) => Math.max(m, String(l.op.operacao || '(sem nome)').length), 1);
+                        const fonteNomeTV = Math.max(20, Math.min(34, Math.floor(590 / (maiorNomeTV * 0.66))));
                         const renderPainel = (tv) => (
                             <div id={tv ? undefined : 'faroltp-tv-poster'} style={{ position: tv ? 'absolute' : 'fixed', left: tv ? 0 : '-20000px', top: 0, width: '1376px', minHeight: tv ? 0 : '774px', textAlign: 'left', background: 'radial-gradient(ellipse at 50% 0%, #0b2a7a 0%, #04123a 38%, #020a22 100%)', fontFamily: '"Segoe UI", Arial, sans-serif', color: '#fff', paddingBottom: '26px', overflow: 'hidden' }}>
                                 {tv && <style>{TV_CSS_ETAPAS}</style>}
@@ -3795,15 +3797,14 @@ if(/[?&]_v=\d+/.test(location.search)){
                                             const docaNaoDef = !String(op.doca || '').trim();
                                             const apagada = item.status === 'finalizada' && !op.cargaCancelada;
                                             return (
-                                                <div key={op.id || i} className={tv && !op.cargaCancelada && ['carregamento_finalizado', 'aguardando_transporte', 'finalizada'].includes(item.status) ? 'farol-carga-finalizada' : undefined} style={{ display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : 'rgba(96,165,250,.55)'), background: i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)', opacity: apagada ? 0.78 : 1, minHeight: '132px' }}>
+                                                <div key={op.id || i} className={tv && !op.cargaCancelada && ['carregamento_finalizado', 'aguardando_transporte', 'finalizada'].includes(item.status) ? 'farol-carga-finalizada' : undefined} style={{ display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : 'rgba(96,165,250,.55)'), background: i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)', opacity: apagada ? 0.78 : 1, height: '150px' }}>
                                                     <div style={{ width: '230px', flexShrink: 0, background: si.docaBg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset -10px 0 24px rgba(0,0,0,.28), 0 0 26px ' + si.glow, borderRight: '3px solid rgba(255,255,255,.35)' }}>
                                                         <div style={{ width: '100%', textAlign: 'center', fontSize: '19px', fontWeight: 800, letterSpacing: '6px', opacity: .95, height: '26px', lineHeight: '26px', marginBottom: '6px' }}>🏢 DOCA</div>
                                                         <div style={{ width: '100%', textAlign: 'center', height: '84px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: docaNaoDef ? '34px' : (docaTxt.length > 4 ? '54px' : '84px'), fontWeight: 900, lineHeight: '84px', textShadow: '0 3px 10px rgba(0,0,0,.45)' }}>{docaTxt}</div>
                                                     </div>
-                                                    <div style={{ flex: 1, padding: '14px 18px', display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 0 }}>
-                                                        <div style={{ fontSize: '34px', fontWeight: 800, lineHeight: 1.1, textShadow: '0 2px 6px rgba(0,0,0,.35)', overflowWrap: tv ? 'anywhere' : 'normal' }}>{tv ? String(op.operacao || '(sem nome)').replace(/\//g, '/\u200B') : (op.operacao || '(sem nome)')}</div>
-                                                        {l.destinos && <div style={{ fontSize: '17px', fontWeight: 600, color: '#9cc4ff', marginTop: '3px' }}>{l.destinos}</div>}
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '9px', flexWrap: 'wrap' }}>
+                                                    <div style={{ flex: 1, padding: '12px 10px 12px 18px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '12px', minWidth: 0 }}>
+                                                        <div style={{ fontSize: fonteNomeTV + 'px', fontWeight: 800, lineHeight: 1.1, textShadow: '0 2px 6px rgba(0,0,0,.35)', overflowWrap: 'anywhere' }}>{tv ? String(op.operacao || '(sem nome)').replace(/\//g, '/\u200B') : (op.operacao || '(sem nome)')}</div>
+                                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
                                                             {op.placa ? (
                                                                 <span style={{ display: 'inline-block', width: '142px', background: '#fff', border: '2px solid #cbd5e1', borderRadius: '7px', overflow: 'hidden', boxShadow: '0 2px 6px rgba(0,0,0,.45)' }}>
                                                                     <span style={{ display: 'block', position: 'relative', height: '14px', background: '#0b3a9e', color: '#fff', fontSize: '9px', fontWeight: 800, lineHeight: '14px', letterSpacing: '1.5px', textAlign: 'center' }}>
@@ -3816,21 +3817,21 @@ if(/[?&]_v=\d+/.test(location.search)){
                                                                     </span>
                                                                     <span style={{ display: 'block', position: 'relative', height: '32px', color: '#0a0a0a', textAlign: 'center', fontFamily: '"DIN Alternate", "Bahnschrift", "Arial Narrow", Arial, sans-serif', fontSize: String(op.placa).length > 8 ? '18px' : '26px', fontWeight: 900, lineHeight: '32px', letterSpacing: '1px', paddingLeft: '10px', whiteSpace: 'nowrap', textTransform: 'uppercase' }}>
                                                                         <span style={{ position: 'absolute', left: '4px', bottom: '2px', fontSize: '8px', fontWeight: 900, lineHeight: '8px', letterSpacing: 0 }}>BR</span>
-                                                                        {op.placa}
+                                                                        {String(op.placa).replace(/[^a-z0-9]/gi, '').length === 7 ? String(op.placa).replace(/[^a-z0-9]/gi, '') : op.placa}
                                                                     </span>
                                                                 </span>
                                                             ) : (
                                                                 <span style={{ background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.3)', borderRadius: '10px', padding: '3px 12px', fontSize: '19px', fontWeight: 800, letterSpacing: '1.5px' }}>🚛 —</span>
                                                             )}
-                                                        </div>
-                                                    </div>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 10px' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                         {[['📦', 'Volume', nFmt(op.vol)], ['🧾', 'NF', nFmt(op.nf)], ['🧊', 'Cubagem', cubFmt(op.cubagem)]].map(([ic, lb, v]) => (
                                                             <div key={lb} style={{ width: '96px', textAlign: 'center', background: 'rgba(3,14,48,.65)', border: '1px solid rgba(96,165,250,.35)', borderRadius: '14px', padding: '8px 4px' }}>
                                                                 <div style={{ fontSize: '26px', fontWeight: 800, lineHeight: 1.1 }}>{v}</div>
                                                                 <div style={{ fontSize: '13px', fontWeight: 700, color: '#9cc4ff', marginTop: '3px' }}>{ic} {lb}</div>
                                                             </div>
                                                         ))}
+                                                    </div>
+                                                        </div>
                                                     </div>
                                                     <div style={{ width: tv ? '340px' : '270px', flexShrink: 0, padding: '12px 16px 12px 8px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
                                                         <div style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', background: si.cor, border: '2px solid ' + si.borda, borderRadius: '14px', padding: '9px 6px', fontSize: '17px', fontWeight: 900, letterSpacing: '.5px', boxShadow: '0 0 14px ' + si.glow }}>{si.txt}</div>
