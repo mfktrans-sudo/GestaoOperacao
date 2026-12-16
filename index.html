@@ -3324,6 +3324,37 @@ if(/[?&]_v=\d+/.test(location.search)){
             .tv-carreta .tv-ic-selo { right: -3px; bottom: -3px; width: 14px; height: 14px; font-size: 9px; line-height: 10px; }
         `;
 
+        // ===== CORES DAS CARRETAS — conferência: uma cor por operação (destino); romaneio: amarelo; carregando/finalizada: verde =====
+        // [matiz, fator de saturação, fator de luminosidade] — verde e amarelo ficam reservados para o status
+        const TV_CORES_DESTINO = [[215,1,1.15],[268,0.9,1.2],[330,0.9,1.15],[192,1,1.35],[215,0.12,1.3],[20,1,1.25],[298,0.85,1.05],[240,0.75,1.0],[18,0.5,0.95],[205,0.45,1.75],[280,0.45,1.65],[350,0.85,0.95]];
+        const TV_COR_ROMANEIO = [45,1.1,1.75];
+        const tvFaseCor = (op, item) => {
+            if (op.cargaCancelada) return null;
+            const st = item.status || 'aguardando_conferencia';
+            if (st === 'aguardando_conferencia') return 'destino';
+            if (st === 'aguardando_romaneio' || st === 'romaneado') return 'romaneio';
+            return 'verde';
+        };
+        // Repinta somente os pixels verdes (pintura da carreta verde original); rodas, luzes e fundo não mudam
+        const tvRepintarPixels = (d, cor) => {
+            const [hn, fs, fl] = cor;
+            for (let i = 0; i < d.length; i += 4) {
+                const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+                const max = Math.max(r, g, b), min = Math.min(r, g, b), c = max - min;
+                if (g !== max || c === 0) continue;
+                const h = 60 * ((b - r) / c + 2), l = (max + min) / 2, sat = c / (1 - Math.abs(2 * l - 1));
+                if (h < 80 || h > 182 || sat < 0.2) continue;
+                const l2 = Math.min(0.92, l * fl), c2 = (1 - Math.abs(2 * l2 - 1)) * Math.min(1, sat * fs);
+                const x = c2 * (1 - Math.abs((hn / 60) % 2 - 1)), m = l2 - c2 / 2;
+                const [R, G, B] = hn < 60 ? [c2, x, 0] : hn < 120 ? [x, c2, 0] : hn < 180 ? [0, c2, x] : hn < 240 ? [0, x, c2] : hn < 300 ? [x, 0, c2] : [c2, 0, x];
+                d[i] = (R + m) * 255; d[i + 1] = (G + m) * 255; d[i + 2] = (B + m) * 255;
+            }
+        };
+        const tvFundoDoca = ([h, fs, fl]) => {
+            const s = Math.round(Math.min(1, fs) * 75), k = Math.min(1.25, fl);
+            return `linear-gradient(160deg,hsl(${h},${s}%,${Math.round(42 * k)}%),hsl(${h},${s}%,${Math.round(21 * k)}%))`;
+        };
+
         function FarolOperacionalTP({ operacoes, farolTP, farolConfig, user, isAdmin, meuPerfilFarolTP, perfisFarolTP, onAtualizar, onSetPerfil, onRemoverPerfil, onSalvarConfig, onLimparFinalizadas }) {
             const podeExpedicao = isAdmin || meuPerfilFarolTP === 'EXPEDICAO_TP';
             const podeAdm = isAdmin || meuPerfilFarolTP === 'ADM_OPERACIONAL_TP';
@@ -3527,6 +3558,26 @@ if(/[?&]_v=\d+/.test(location.search)){
                 }
             };
 
+            // Gera uma vez as versões coloridas da carreta (usadas na apresentação da TV)
+            const [carretasCor, setCarretasCor] = useState({});
+            useEffect(() => {
+                const img = new Image();
+                img.onload = () => {
+                    const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+                    const ctx = cv.getContext('2d');
+                    const mapa = {};
+                    [...TV_CORES_DESTINO, TV_COR_ROMANEIO].forEach(cor => {
+                        ctx.drawImage(img, 0, 0);
+                        const px = ctx.getImageData(0, 0, cv.width, cv.height);
+                        tvRepintarPixels(px.data, cor);
+                        ctx.putImageData(px, 0, 0);
+                        mapa[cor.join()] = cv.toDataURL('image/jpeg', 0.92);
+                    });
+                    setCarretasCor(mapa);
+                };
+                img.src = TV_CARRETA_VERDE;
+            }, []);
+
             // ===== PAINEL TV — operações do dia + doca a carregar (imagem para projetar na TV) =====
             const dataTV = filtroData || getHojeStr();
             const linhasTV = useMemo(() => {
@@ -3542,6 +3593,15 @@ if(/[?&]_v=\d+/.test(location.search)){
                         return d !== 0 ? d : String(a.op.operacao || '').localeCompare(String(b.op.operacao || ''));
                     });
             }, [linhas, dataTV]);
+
+            // Cada operação (destino) do dia recebe a sua cor, em ordem alfabética
+            const destinosTV = [...new Set(linhasTV.map(l => String(l.op.operacao || '').trim().toUpperCase()))].sort();
+            const corDaCarreta = (op, item) => {
+                const fase = tvFaseCor(op, item);
+                if (fase === 'romaneio') return TV_COR_ROMANEIO;
+                if (fase !== 'destino') return null;
+                return TV_CORES_DESTINO[destinosTV.indexOf(String(op.operacao || '').trim().toUpperCase()) % TV_CORES_DESTINO.length];
+            };
 
             const baixarPainelTV = async () => {
                 if (gerandoTV) return;
@@ -3814,9 +3874,11 @@ if(/[?&]_v=\d+/.test(location.search)){
                                             const docaTxt = String(op.doca || '').trim() || 'A DEFINIR';
                                             const docaNaoDef = !String(op.doca || '').trim();
                                             const apagada = item.status === 'finalizada' && !op.cargaCancelada;
+                                            const corCar = corDaCarreta(op, item);
+                                            const fundoDoca = corCar ? tvFundoDoca(corCar) : tvFaseCor(op, item) === 'verde' ? 'linear-gradient(160deg,#22c55e,#166534)' : si.docaBg;
                                             return (
                                                 <div key={op.id || i} className={tv && !op.cargaCancelada && ['carregamento_finalizado', 'aguardando_transporte', 'finalizada'].includes(item.status) ? 'farol-carga-finalizada' + (carFim ? ' farol-car-fim' : '') : undefined} style={{ display: 'flex', alignItems: 'stretch', borderRadius: '22px', overflow: 'hidden', border: '2px solid ' + (op.cargaCancelada ? 'rgba(248,113,113,.85)' : carFim ? '#4ade80' : 'rgba(96,165,250,.55)'), background: carFim ? 'linear-gradient(90deg, rgba(22,163,74,.42), rgba(8,28,88,.6) 75%)' : (i % 2 ? 'rgba(18,48,130,.5)' : 'rgba(8,28,88,.6)'), opacity: apagada ? 0.78 : 1, height: '150px' }}>
-                                                    <div style={{ width: '230px', flexShrink: 0, background: si.docaBg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset -10px 0 24px rgba(0,0,0,.28), 0 0 26px ' + si.glow, borderRight: '3px solid rgba(255,255,255,.35)' }}>
+                                                    <div style={{ width: '230px', flexShrink: 0, background: fundoDoca, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset -10px 0 24px rgba(0,0,0,.28), 0 0 26px ' + si.glow, borderRight: '3px solid rgba(255,255,255,.35)' }}>
                                                         <div style={{ width: '100%', textAlign: 'center', fontSize: '19px', fontWeight: 800, letterSpacing: '6px', opacity: .95, height: '26px', lineHeight: '26px', marginBottom: '6px' }}>🏢 DOCA</div>
                                                         <div style={{ width: '100%', textAlign: 'center', height: '84px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: docaNaoDef ? '34px' : (docaTxt.length > 4 ? '54px' : '84px'), fontWeight: 900, lineHeight: '84px', textShadow: '0 3px 10px rgba(0,0,0,.45)' }}>{docaTxt}</div>
                                                     </div>
@@ -3929,8 +3991,9 @@ if(/[?&]_v=\d+/.test(location.search)){
                                                 const docaNaoDef = !String(op.doca || '').trim();
                                                 const apagada = item.status === 'finalizada' && !op.cargaCancelada;
                                                 const classeAnim = !op.cargaCancelada && ['carregamento_finalizado', 'aguardando_transporte', 'finalizada'].includes(item.status) ? 'farol-carga-finalizada' + (carFim ? ' farol-car-fim' : '') : undefined;
-                                                const verde = carFim || (!op.cargaCancelada && item.status === 'carregamento_andamento');
-                                                const filtro = op.cargaCancelada ? 'hue-rotate(150deg) saturate(1.3)' : apagada ? 'saturate(.35) brightness(.92)' : 'none';
+                                                const verde = tvFaseCor(op, item) === 'verde';
+                                                const corCar = corDaCarreta(op, item);
+                                                const filtro = op.cargaCancelada ? 'hue-rotate(150deg) saturate(1.3)' : 'none';
                                                 const placaLimpa = String(op.placa || '').replace(/[^a-z0-9]/gi, '');
                                                 const mascara = 'linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 10px),transparent 100%), linear-gradient(180deg,transparent 0,#000 6px,#000 calc(100% - 6px),transparent 100%)';
                                                 const caixas = [[363, 64, <span key="a" style={{ display: 'inline-block', width: '9px', height: '9px', borderRadius: '50%', background: 'radial-gradient(circle at 35% 35%,#fde68a,#f59e0b)', border: '1px solid #fbbf24' }} />, 'Volume', nFmt(op.vol)],
@@ -3938,7 +4001,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                                     [512, 70, <span key="c" style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '50%', background: 'radial-gradient(circle at 35% 35%,#7dd3fc,#0284c7)', border: '1px solid #bae6fd' }} />, 'Cubagem', cubFmt(op.cubagem)]];
                                                 return (
                                                     <div key={op.id || i} className="tv-carreta" style={{ position: 'relative', width: '812px', height: '134px', opacity: apagada ? 0.78 : 1 }}>
-                                                        <img src={verde ? TV_CARRETA_VERDE : TV_CARRETA_AZUL} alt="" style={{ position: 'absolute', left: 0, top: 0, width: '812px', height: '134px', display: 'block', filter: filtro, WebkitMaskImage: mascara, maskImage: mascara, WebkitMaskComposite: 'source-in', maskComposite: 'intersect' }} />
+                                                        <img src={verde ? TV_CARRETA_VERDE : (corCar && carretasCor[corCar.join()]) || TV_CARRETA_AZUL} alt="" style={{ position: 'absolute', left: 0, top: 0, width: '812px', height: '134px', display: 'block', filter: filtro, WebkitMaskImage: mascara, maskImage: mascara, WebkitMaskComposite: 'source-in', maskComposite: 'intersect' }} />
                                                         {classeAnim && <div className={classeAnim} style={A({ left: '181px', top: '4px', width: '624px', height: '90px', borderRadius: '5px', pointerEvents: 'none' })} />}
                                                         <div style={A({ left: '45px', width: '110px', top: '31px', textAlign: 'center', fontSize: '13px', fontWeight: 800, letterSpacing: '2.5px', lineHeight: '16px', paddingLeft: '2px', textShadow: '0 1px 4px rgba(0,0,0,.45)' })}>DOCA</div>
                                                         <div style={A({ left: '35px', width: '130px', top: '44px', textAlign: 'center', fontSize: docaNaoDef ? '18px' : (docaTxt.length > 4 ? '24px' : '32px'), fontWeight: 900, lineHeight: '44px', whiteSpace: 'nowrap', textShadow: '0 2px 6px rgba(0,0,0,.4)' })}>{docaTxt}</div>
