@@ -1638,6 +1638,9 @@ if(/[?&]_v=\d+/.test(location.search)){
         const ehOperacaoExcluidaDoFarolTP = (nomeOperacao) => {
             const normalizado = normalizarNomeOperacaoFarolTP(nomeOperacao);
             if (!normalizado) return false;
+            // TS São Paulo agora aparece no Farol TP (como no Dashboard). Para voltar a ocultá-la, troque para true.
+            const FAROL_TP_IGNORAR_TS_SAO_PAULO = false;
+            if (!FAROL_TP_IGNORAR_TS_SAO_PAULO) return false;
             return normalizado === 'TS' || normalizado.includes('TS SAO PAULO');
         };
 
