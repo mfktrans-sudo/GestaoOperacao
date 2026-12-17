@@ -20595,22 +20595,17 @@ ${folhas.join('\n')}
                 const janela = window.open('', '_blank');
                 if (!janela) { alert('⚠️ O navegador bloqueou a janela de impressão. Libere os pop-ups e tente novamente.'); return; }
                 const folha = `<div class="etiqueta"><img src="${imagem}"></div>`;
-                // Sem tamanho de página fixo: a arte ocupa o papel configurado no driver (100 x 80 mm),
-                // e gira sozinha quando o driver entrega o papel em pé (80 x 100).
-                const emPe = f.girar ? 0 : 90;
-                const deitado = f.girar ? 90 : 0;
-                const encaixe = graus => graus
-                    ? 'width:100vh; height:100vw; transform:translate(-50%,-50%) rotate(90deg);'
-                    : 'width:100vw; height:100vh; transform:translate(-50%,-50%);';
+                // Página no formato físico do rolo (80 mm de largura x 100 mm de avanço).
+                // A arte (100 x 80) já vai girada 90°, para ler em paisagem ao longo dos 100 mm.
+                const graus = f.girar ? 270 : 90;
                 janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Etiqueta Zebra 100x80</title>
 <style>
-  @page { margin:0; }
+  @page { size:80mm 100mm; margin:0; }
   * { margin:0; padding:0; }
-  .etiqueta { position:relative; width:100vw; height:99.6vh; overflow:hidden; break-after:page; page-break-after:always; }
+  html, body { width:80mm; }
+  .etiqueta { position:relative; width:80mm; height:99.6mm; overflow:hidden; break-after:page; page-break-after:always; }
   .etiqueta:last-child { break-after:auto; page-break-after:auto; }
-  img { position:absolute; top:50%; left:50%; object-fit:contain; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-  @media (orientation: portrait)  { img { ${encaixe(emPe)} } }
-  @media (orientation: landscape) { img { ${encaixe(deitado)} } }
+  img { position:absolute; top:50mm; left:40mm; width:100mm; height:80mm; max-width:none; transform:translate(-50%,-50%) rotate(${graus}deg); -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 </style></head><body>
 ${folha.repeat(copias)}
 <script>window.onload = function(){ setTimeout(function(){ window.focus(); window.print(); }, 300); };<\/script>
@@ -20623,7 +20618,7 @@ ${folha.repeat(copias)}
 
             return (
                 <div>
-                    <p className="text-gray-500 text-sm mb-4">Etiqueta 100 × 80 mm em paisagem, centralizada. Na impressora ZEBRA TP: paisagem, velocidade 10,1 cm/s, temperatura (darkness) 15, margens 0. Imprima em escala 100%.</p>
+                    <p className="text-gray-500 text-sm mb-4">Etiqueta 100 × 80 mm em paisagem, centralizada. No driver da ZEBRA TP: Width 8,00 cm, Height 10,00 cm, portrait (a ferramenta já gira a arte). Velocidade 10,1 cm/s, temperatura (darkness) 15, margens 0. Imprima em escala 100%.</p>
                     <div className="flex flex-wrap gap-6 items-start">
                         <div className="space-y-3" style={{flex:'1 1 260px', maxWidth:340}}>
                             <div>
@@ -20648,7 +20643,7 @@ ${folha.repeat(copias)}
                                 ))}
                                 <label className="flex items-center gap-2 py-1 cursor-pointer text-gray-700">
                                     <input type="checkbox" checked={f.girar} onChange={e => mudar('girar', e.target.checked)} />
-                                    Girar 90° (se sair de lado)
+                                    Virar 180° (se sair de cabeça para baixo)
                                 </label>
                                 <label className="flex items-center gap-2 py-1 cursor-pointer text-gray-700">
                                     <input type="checkbox" checked={f.fundo} disabled={f.estilo === 'pb'} onChange={e => mudar('fundo', e.target.checked)} />
