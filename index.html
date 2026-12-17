@@ -20626,6 +20626,8 @@ ${folhas.join('\n')}
             return name;
         }
 
+        const IDENT_MODELO_IMPRESSAO = 'PCMgOg0KQGVjaG8gb2ZmDQpzZXQgIkVVPSV+ZjAiDQpwb3dlcnNoZWxsIC1Ob1Byb2ZpbGUgLUV4ZWN1dGlvblBvbGljeSBCeXBhc3MgLUNvbW1hbmQgIkludm9rZS1FeHByZXNzaW9uIChHZXQtQ29udGVudCAtUmF3IC1MaXRlcmFsUGF0aCAkZW52OkVVKSINCmVjaG8uDQpwYXVzZQ0KZXhpdCAvYg0KIz4NCiMgRW52aWEgbyBhcnF1aXZvIGRlIGV0aXF1ZXRhIChaUEwpIGRpcmV0byBwYXJhIGEgaW1wcmVzc29yYSBaZWJyYSwgc2VtIHBhc3NhciBwZWxhIGVzY2FsYSBkbyBkcml2ZXIuDQokRXJyb3JBY3Rpb25QcmVmZXJlbmNlID0gJ1N0b3AnDQp0cnkgew0KICAgICR6cGwgPSBAJw0KX19aUExfXw0KJ0ANCiAgICAkYnl0ZXMgPSBbU3lzdGVtLlRleHQuRW5jb2RpbmddOjpBU0NJSS5HZXRCeXRlcygkenBsKQ0KDQogICAgJG5vbWVzID0gQChHZXQtV21pT2JqZWN0IFdpbjMyX1ByaW50ZXIgfCBGb3JFYWNoLU9iamVjdCB7ICRfLk5hbWUgfSkNCiAgICAkaW1wcmVzc29yYSA9ICRub21lcyB8IFdoZXJlLU9iamVjdCB7ICRfIC1lcSAnWkVCUkEgVFAnIH0gfCBTZWxlY3QtT2JqZWN0IC1GaXJzdCAxDQogICAgaWYgKC1ub3QgJGltcHJlc3NvcmEpIHsgJGltcHJlc3NvcmEgPSAkbm9tZXMgfCBXaGVyZS1PYmplY3QgeyAkXyAtbWF0Y2ggJ1pFQlJBfFpEZXNpZ25lcicgfSB8IFNlbGVjdC1PYmplY3QgLUZpcnN0IDEgfQ0KICAgIGlmICgtbm90ICRpbXByZXNzb3JhKSB7IHRocm93ICgnSW1wcmVzc29yYSBaZWJyYSBuYW8gZW5jb250cmFkYS4gSW5zdGFsYWRhczogJyArICgkbm9tZXMgLWpvaW4gJywgJykpIH0NCg0KICAgICRxdGQgPSBpZiAoW1N5c3RlbS5UZXh0LkVuY29kaW5nXTo6QVNDSUkuR2V0U3RyaW5nKCRieXRlcykgLW1hdGNoICdcXlBRKFxkKyknKSB7ICRNYXRjaGVzWzFdIH0gZWxzZSB7ICcxJyB9DQogICAgV3JpdGUtSG9zdCAiSW1wcmVzc29yYTogJGltcHJlc3NvcmEiDQogICAgV3JpdGUtSG9zdCAiRXRpcXVldGFzOiAgJHF0ZCINCiAgICBpZiAoKFJlYWQtSG9zdCAnSW1wcmltaXI/IChTL04pJykgLW5vdG1hdGNoICdeW3NTXScpIHsgcmV0dXJuIH0NCg0KICAgIEFkZC1UeXBlIC1UeXBlRGVmaW5pdGlvbiBAJw0KdXNpbmcgU3lzdGVtOw0KdXNpbmcgU3lzdGVtLkNvbXBvbmVudE1vZGVsOw0KdXNpbmcgU3lzdGVtLlJ1bnRpbWUuSW50ZXJvcFNlcnZpY2VzOw0KcHVibGljIHN0YXRpYyBjbGFzcyBDcnUgew0KICAgIFtTdHJ1Y3RMYXlvdXQoTGF5b3V0S2luZC5TZXF1ZW50aWFsLCBDaGFyU2V0ID0gQ2hhclNldC5Vbmljb2RlKV0NCiAgICBwdWJsaWMgY2xhc3MgRG9jIHsgcHVibGljIHN0cmluZyBOb21lOyBwdWJsaWMgc3RyaW5nIFNhaWRhOyBwdWJsaWMgc3RyaW5nIFRpcG87IH0NCiAgICBbRGxsSW1wb3J0KCJ3aW5zcG9vbC5kcnYiLCBDaGFyU2V0ID0gQ2hhclNldC5Vbmljb2RlLCBTZXRMYXN0RXJyb3IgPSB0cnVlKV0gc3RhdGljIGV4dGVybiBib29sIE9wZW5QcmludGVyKHN0cmluZyBuLCBvdXQgSW50UHRyIGgsIEludFB0ciBkKTsNCiAgICBbRGxsSW1wb3J0KCJ3aW5zcG9vbC5kcnYiLCBDaGFyU2V0ID0gQ2hhclNldC5Vbmljb2RlLCBTZXRMYXN0RXJyb3IgPSB0cnVlKV0gc3RhdGljIGV4dGVybiBpbnQgU3RhcnREb2NQcmludGVyKEludFB0ciBoLCBpbnQgbml2ZWwsIFtJbl0gRG9jIGQpOw0KICAgIFtEbGxJbXBvcnQoIndpbnNwb29sLmRydiIsIFNldExhc3RFcnJvciA9IHRydWUpXSBzdGF0aWMgZXh0ZXJuIGJvb2wgU3RhcnRQYWdlUHJpbnRlcihJbnRQdHIgaCk7DQogICAgW0RsbEltcG9ydCgid2luc3Bvb2wuZHJ2IiwgU2V0TGFzdEVycm9yID0gdHJ1ZSldIHN0YXRpYyBleHRlcm4gYm9vbCBXcml0ZVByaW50ZXIoSW50UHRyIGgsIGJ5dGVbXSBiLCBpbnQgbiwgb3V0IGludCBlc2NyaXRvcyk7DQogICAgW0RsbEltcG9ydCgid2luc3Bvb2wuZHJ2IiwgU2V0TGFzdEVycm9yID0gdHJ1ZSldIHN0YXRpYyBleHRlcm4gYm9vbCBFbmRQYWdlUHJpbnRlcihJbnRQdHIgaCk7DQogICAgW0RsbEltcG9ydCgid2luc3Bvb2wuZHJ2IiwgU2V0TGFzdEVycm9yID0gdHJ1ZSldIHN0YXRpYyBleHRlcm4gYm9vbCBFbmREb2NQcmludGVyKEludFB0ciBoKTsNCiAgICBbRGxsSW1wb3J0KCJ3aW5zcG9vbC5kcnYiLCBTZXRMYXN0RXJyb3IgPSB0cnVlKV0gc3RhdGljIGV4dGVybiBib29sIENsb3NlUHJpbnRlcihJbnRQdHIgaCk7DQogICAgcHVibGljIHN0YXRpYyB2b2lkIEVudmlhcihzdHJpbmcgaW1wcmVzc29yYSwgYnl0ZVtdIGRhZG9zKSB7DQogICAgICAgIEludFB0ciBoOw0KICAgICAgICBpZiAoIU9wZW5QcmludGVyKGltcHJlc3NvcmEsIG91dCBoLCBJbnRQdHIuWmVybykpIHRocm93IG5ldyBXaW4zMkV4Y2VwdGlvbigpOw0KICAgICAgICB0cnkgew0KICAgICAgICAgICAgaWYgKFN0YXJ0RG9jUHJpbnRlcihoLCAxLCBuZXcgRG9jIHsgTm9tZSA9ICJFdGlxdWV0YSAxMDB4ODAiLCBUaXBvID0gIlJBVyIgfSkgPT0gMCkgdGhyb3cgbmV3IFdpbjMyRXhjZXB0aW9uKCk7DQogICAgICAgICAgICBpZiAoIVN0YXJ0UGFnZVByaW50ZXIoaCkpIHRocm93IG5ldyBXaW4zMkV4Y2VwdGlvbigpOw0KICAgICAgICAgICAgaW50IG47DQogICAgICAgICAgICBpZiAoIVdyaXRlUHJpbnRlcihoLCBkYWRvcywgZGFkb3MuTGVuZ3RoLCBvdXQgbikgfHwgbiAhPSBkYWRvcy5MZW5ndGgpIHRocm93IG5ldyBXaW4zMkV4Y2VwdGlvbigpOw0KICAgICAgICAgICAgRW5kUGFnZVByaW50ZXIoaCk7DQogICAgICAgICAgICBFbmREb2NQcmludGVyKGgpOw0KICAgICAgICB9IGZpbmFsbHkgeyBDbG9zZVByaW50ZXIoaCk7IH0NCiAgICB9DQp9DQonQA0KICAgIFtDcnVdOjpFbnZpYXIoJGltcHJlc3NvcmEsICRieXRlcykNCiAgICBXcml0ZS1Ib3N0ICdFbnZpYWRvIHBhcmEgYSBpbXByZXNzb3JhLicNCn0gY2F0Y2ggew0KICAgIFdyaXRlLUhvc3QgKCdFUlJPOiAnICsgJF8uRXhjZXB0aW9uLk1lc3NhZ2UpIC1Gb3JlZ3JvdW5kQ29sb3IgUmVkDQp9DQo=';
+
         function IdentEtiquetaZebra() {
             const [f, setF] = useState({ tp: 'CONTAGEM', loja: 'BH. SHOPPING', copias: '100', estilo: 'pb', girar: false, fundo: false, dpi: '203' });
             const [enviando, setEnviando] = useState(false);
@@ -20662,10 +20664,12 @@ ${folhas.join('\n')}
             };
 
             const baixarZPL = () => {
-                const url = URL.createObjectURL(new Blob([gerarZPL()], { type: 'text/plain' }));
+                // arquivo pronto: contém a etiqueta e o comando que a envia para a Zebra
+                const conteudo = atob(IDENT_MODELO_IMPRESSAO).replace('__ZPL__', () => gerarZPL().trim());
+                const url = URL.createObjectURL(new Blob([conteudo], { type: 'application/octet-stream' }));
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = 'etiqueta_100x80_zebra.txt';
+                a.download = 'Imprimir_Etiqueta_Zebra.bat';
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
             };
@@ -20744,7 +20748,7 @@ ${folha.repeat(copias)}
                                 {enviando ? '⏳ Enviando...' : `🖨️ Imprimir ${copias} direto na Zebra`}
                             </button>
                             <button type="button" onClick={baixarZPL} disabled={!imgs || !copias} className="w-full font-bold py-2 rounded-xl border border-gray-300 text-gray-700">
-                                ⬇️ Baixar arquivo para a Zebra (.txt)
+                                ⬇️ Baixar impressão pronta (abrir o arquivo)
                             </button>
                             <button type="button" onClick={imprimir} disabled={!imgs || !copias} className="w-full py-2 text-sm text-gray-500 underline">
                                 Imprimir pelo navegador
