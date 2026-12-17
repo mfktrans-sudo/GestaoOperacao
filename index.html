@@ -20568,8 +20568,67 @@ ${folhas.join('\n')}
             } else escrever(loja, 690, 553, 82, 590, '#ffffff');
         }
 
+        // ---------- Envio direto em ZPL (ponto a ponto, sem a escala do navegador/driver) ----------
+        // Rolo de 80 mm de largura, etiqueta de 100 mm de avanço: a arte (100 x 80) é girada 90°.
+        function identGerarZPL(canvas, dpi, copias, virar) {
+            const porMm = dpi === 300 ? 12 : 8;
+            const W = 80 * porMm, H = 100 * porMm;
+            const tela = document.createElement('canvas');
+            tela.width = W; tela.height = H;
+            const ctx = tela.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, W, H);
+            ctx.translate(W / 2, H / 2);
+            ctx.rotate((virar ? 270 : 90) * Math.PI / 180);
+            ctx.drawImage(canvas, -H / 2, -W / 2, H, W);
+
+            const px = ctx.getImageData(0, 0, W, H).data;
+            const trama = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];   // tons intermediários
+            const porLinha = W / 8;
+            const linhas = [];
+            for (let y = 0; y < H; y++) {
+                let linha = '';
+                for (let b = 0; b < porLinha; b++) {
+                    let byte = 0;
+                    for (let bit = 0; bit < 8; bit++) {
+                        const x = b * 8 + bit;
+                        const i = (y * W + x) * 4;
+                        const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+                        const preto = lum < 80 || (lum <= 200 && lum < (trama[(y % 4) * 4 + (x % 4)] + 0.5) * 16);
+                        if (preto) byte |= 128 >> bit;
+                    }
+                    linha += byte.toString(16).padStart(2, '0');
+                }
+                linhas.push(linha);
+            }
+            const total = porLinha * H;
+            // ~SD15 = temperatura 15 · ^PR4 = 4 pol/s (10,1 cm/s)
+            return `~SD15\n^XA^MMT^PW${W}^LL${H}^LH0,0^PR4\n^FO0,0^GFA,${total},${total},${porLinha},${linhas.join('').toUpperCase()}^FS\n^PQ${copias}\n^XZ\n`;
+        }
+
+        // Usa o programa gratuito "Zebra Browser Print", instalado no computador da impressora
+        async function identEnviarZebra(zpl) {
+            const base = window.location.protocol === 'https:' ? 'https://localhost:9101/' : 'http://localhost:9100/';
+            let impressora;
+            try {
+                const resposta = await fetch(base + 'default?type=printer');
+                impressora = JSON.parse(await resposta.text());
+            } catch (e) {
+                throw new Error('Não encontrei o Zebra Browser Print. Verifique se ele está instalado, aberto e com a ZEBRA definida como impressora padrão nele.');
+            }
+            const { name, uid, connection, deviceType, version, provider, manufacturer } = impressora;
+            const envio = await fetch(base + 'write', {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+                body: JSON.stringify({ device: { name, uid, connection, deviceType, version, provider, manufacturer }, data: zpl })
+            });
+            if (!envio.ok) throw new Error('A impressora recusou o envio.');
+            return name;
+        }
+
         function IdentEtiquetaZebra() {
-            const [f, setF] = useState({ tp: 'CONTAGEM', loja: 'BH. SHOPPING', copias: '100', estilo: 'pb', girar: false, fundo: false });
+            const [f, setF] = useState({ tp: 'CONTAGEM', loja: 'BH. SHOPPING', copias: '100', estilo: 'pb', girar: false, fundo: false, dpi: '203' });
+            const [enviando, setEnviando] = useState(false);
             const [imgs, setImgs] = useState(null);
             const canvasRef = useRef(null);
             const mudar = (campo, valor) => setF(prev => ({ ...prev, [campo]: valor }));
@@ -20588,6 +20647,28 @@ ${folhas.join('\n')}
             }, [imgs, f]);
 
             const copias = Math.min(500, parseInt(f.copias, 10) || 0);
+
+            const gerarZPL = () => identGerarZPL(canvasRef.current, Number(f.dpi), copias, f.girar);
+
+            const imprimirDireto = async () => {
+                setEnviando(true);
+                try {
+                    const nome = await identEnviarZebra(gerarZPL());
+                    alert(`✅ ${copias} etiqueta(s) enviada(s) para ${nome}.`);
+                } catch (e) {
+                    alert('⚠️ ' + e.message);
+                }
+                setEnviando(false);
+            };
+
+            const baixarZPL = () => {
+                const url = URL.createObjectURL(new Blob([gerarZPL()], { type: 'text/plain' }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'etiqueta_100x80.zpl';
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            };
 
             const imprimir = () => {
                 if (!imgs || !copias) return;
@@ -20618,7 +20699,7 @@ ${folha.repeat(copias)}
 
             return (
                 <div>
-                    <p className="text-gray-500 text-sm mb-4">Etiqueta 100 × 80 mm em paisagem, centralizada. No driver da ZEBRA TP: Width 8,00 cm, Height 10,00 cm, portrait (a ferramenta já gira a arte). Velocidade 10,1 cm/s, temperatura (darkness) 15, margens 0. Imprima em escala 100%.</p>
+                    <p className="text-gray-500 text-sm mb-4">Etiqueta 100 × 80 mm (rolo de 80 mm). "Direto na Zebra" envia no tamanho exato, sem depender de escala ou margens, e usa o programa gratuito Zebra Browser Print neste computador.</p>
                     <div className="flex flex-wrap gap-6 items-start">
                         <div className="space-y-3" style={{flex:'1 1 260px', maxWidth:340}}>
                             <div>
@@ -20650,10 +20731,23 @@ ${folha.repeat(copias)}
                                     Com o fundo do galpão
                                 </label>
                             </div>
-                            <button type="button" onClick={imprimir} disabled={!imgs || !copias}
+                            <div>
+                                <label className={rotulo}>Resolução da impressora</label>
+                                <select className={campo} value={f.dpi} onChange={e => mudar('dpi', e.target.value)}>
+                                    <option value="203">203 dpi (mais comum)</option>
+                                    <option value="300">300 dpi</option>
+                                </select>
+                            </div>
+                            <button type="button" onClick={imprimirDireto} disabled={!imgs || !copias || enviando}
                                 className="w-full text-white font-bold py-3 rounded-xl disabled:opacity-60"
                                 style={{background:'linear-gradient(135deg,#dc2626,#991b1b)'}}>
-                                🖨️ Imprimir {copias} etiqueta(s)
+                                {enviando ? '⏳ Enviando...' : `🖨️ Imprimir ${copias} direto na Zebra`}
+                            </button>
+                            <button type="button" onClick={baixarZPL} disabled={!imgs || !copias} className="w-full font-bold py-2 rounded-xl border border-gray-300 text-gray-700">
+                                ⬇️ Baixar arquivo ZPL
+                            </button>
+                            <button type="button" onClick={imprimir} disabled={!imgs || !copias} className="w-full py-2 text-sm text-gray-500 underline">
+                                Imprimir pelo navegador
                             </button>
                         </div>
                         <div style={{flex:'1 1 360px', maxWidth:520, minWidth:0}}>
