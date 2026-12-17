@@ -18861,21 +18861,90 @@ if(/[?&]_v=\d+/.test(location.search)){
             };
 
             // Imprimir folhas A4 apenas dos registros do dia/filtro ativo
+            // (usa o mesmo layout da aba Identificações — folha A4 paisagem)
             const imprimirDia = () => {
                 if (!registrosDoDia.length) { lvFlash('⚠️ Nenhum registro para imprimir.', 'err'); return; }
-                // Agrupa por data para gerar blocos separados se for período
+                const itens = [];
                 if (modoFiltroAvancado) {
+                    // Agrupa por data; dentro de cada data, calcula o N/Total do caveirão (igual ao modelo anterior)
                     const porData = {};
                     registrosDoDia.forEach(r => {
                         const d = r.data || 'sem-data';
                         if (!porData[d]) porData[d] = [];
                         porData[d].push(r);
                     });
-                    const datas = Object.keys(porData).sort();
-                    // Gera uma janela com todas as folhas, mas agrupadas por data com separador visual
-                    gerarFolhaA4MultiplaComDatas(porData, datas);
+                    Object.keys(porData).sort().forEach(d => {
+                        const dadosData = porData[d].map(reg => ({ ...reg, ...(edicoesLocais[reg.id] || {}) }));
+                        const mapaCaveirao = agruparCaveiraoAuto(dadosData);
+                        dadosData.forEach(dados => itens.push({ dados, qtdCaveirao: mapaCaveirao[dados.id] || dados.qtdCaveirao || '1/1' }));
+                    });
                 } else {
-                    gerarFolhaA4Multipla(registrosDoDia);
+                    const listaDados = registrosDoDia.map(reg => ({ ...reg, ...(edicoesLocais[reg.id] || {}) }));
+                    const mapaCaveirao = agruparCaveiraoAuto(listaDados);
+                    listaDados.forEach(dados => itens.push({ dados, qtdCaveirao: mapaCaveirao[dados.id] || dados.qtdCaveirao || '1/1' }));
+                }
+                gerarIdentificacoesDia(itens);
+            };
+
+            // Gera as folhas A4 de "Imprimir dia" com o layout da aba Identificações
+            // (mesmo desenho/arte: identDesenhar). Cada item = uma folha.
+            const gerarIdentificacoesDia = async (itens) => {
+                const janela = window.open('', '_blank');
+                if (!janela) { lvFlash('⚠️ O navegador bloqueou a janela de impressão. Libere os pop-ups e tente novamente.', 'err'); return; }
+                janela.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Gerando folhas...</title></head><body style="font-family:Arial,sans-serif;text-align:center;padding:40px;color:#555">Gerando ' + itens.length + ' folha(s) A4...</body></html>');
+                try {
+                    const fonte = new FontFace('IdentFonte', `url(${IDENT_FONTE})`, { weight: '900' });
+                    await fonte.load().then(x => { document.fonts.add(x); }).catch(() => {});
+                    const [arte, logo] = await Promise.all([identCarregar(IDENT_ARTE), identCarregar(IDENT_ZEBRA_LOGO)]);
+                    const imgs = {
+                        arte, logo,
+                        calendario: identIconeBranco(arte, 808, 34, 68, 70),
+                        caixa: identIconeBranco(arte, 70, 490, 95, 95)
+                    };
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 2688; canvas.height = 1512;
+                    const paginas = [];
+                    for (const { dados, qtdCaveirao } of itens) {
+                        const [pallet, total] = String(qtdCaveirao || '1/1').split('/').map(x => (x || '').trim());
+                        identDesenhar(canvas, imgs, {
+                            data: dados.data || dataFiltro,
+                            linha: 'LINHA VERMELHA',
+                            tp: 'SÃO PAULO',
+                            loja: dados.loja || '',
+                            qtd: dados.volumes || '0',
+                            pallet: pallet || '1',
+                            total: total || '1',
+                            estilo: 'cor',
+                            fundo: true
+                        });
+                        const blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.95));
+                        paginas.push(`<div class="pag"><img src="${URL.createObjectURL(blob)}"></div>`);
+                    }
+                    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+<title>Impressao - ${itens.length} Folhas</title>
+<style>
+  * { margin:0; padding:0; }
+  body { background:white; font-family:Arial,sans-serif; }
+  .no-print { background:#f3f4f6; padding:12px; text-align:center; border-bottom:2px solid #ddd; }
+  .btn-print { padding:12px 36px; background:#dc2626; color:white; border:none; border-radius:8px; font-size:16px; font-weight:700; cursor:pointer; }
+  @media print { .no-print { display:none !important; } body { margin:0; } }
+  @page { size:A4 landscape; margin:0; }
+  .pag { width:297mm; height:209mm; overflow:hidden; display:flex; align-items:center; justify-content:center; break-after:page; page-break-after:always; }
+  .pag:last-child { break-after:auto; page-break-after:auto; }
+  img { width:285mm; height:auto; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+</style></head><body>
+<div class="no-print">
+  <button class="btn-print" onclick="window.print()">&#x1F5A8;&#xFE0F; Imprimir ${itens.length} Folha(s) A4</button>
+</div>
+${paginas.join('\n')}
+</body></html>`;
+                    janela.document.open();
+                    janela.document.write(html);
+                    janela.document.close();
+                } catch (e) {
+                    console.error(e);
+                    janela.close();
+                    lvFlash('⚠️ Não foi possível gerar as folhas: ' + e.message, 'err');
                 }
             };
 
@@ -20301,11 +20370,98 @@ ${folhas.join('\n')}
             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         };
 
-        // Desenha a identificação (arte + campos) no canvas. A pré-visualização e a impressão usam o mesmo desenho.
-        function identDesenhar(canvas, arte, f) {
+        // Contornos (coordenadas da arte, 1344 x 756) de cada placa: logo, data, linha, faixa do TP, faixa da loja, faixa da quantidade e pallet
+        const IDENT_A4_RECORTE = {
+            logo: [[112,18],[130,14],[650,14],[668,24],[674,42],[632,236],[618,252],[598,260],[112,260],[78,252],[64,234],[60,214]],
+            data: [[782,26],[1298,26],[1313,36],[1318,52],[1304,114],[1290,122],[780,122],[760,114],[756,102],[768,48]],
+            linha: [[792,122],[1300,122],[1316,134],[1322,152],[1308,208],[1294,220],[790,222],[774,214],[768,200],[776,150]],
+            tp: [[60,262],[880,262],[900,276],[906,300],[890,350],[876,362],[40,364],[28,352],[34,320],[48,274]],
+            loja: [[40,362],[890,362],[912,372],[920,392],[906,444],[888,458],[880,464],[40,466],[22,460],[14,440],[18,396],[28,372]],
+            qtd: [[60,480],[770,480],[784,492],[788,512],[768,580],[750,600],[736,606],[50,606],[32,598],[28,580],[44,500]],
+            pallet: [[1092,618],[1312,618],[1328,628],[1336,650],[1318,735],[1304,750],[1052,751],[1036,742],[1034,726],[1080,626]]
+        };
+
+        // Recorta um ícone da arte e o deixa branco com fundo transparente (usado no preto e branco)
+        function identIconeBranco(arte, sx, sy, sw, sh) {
+            const c = document.createElement('canvas');
+            c.width = sw * 3; c.height = sh * 3;
+            const x = c.getContext('2d');
+            x.drawImage(arte, sx, sy, sw, sh, 0, 0, c.width, c.height);
+            const d = x.getImageData(0, 0, c.width, c.height);
+            for (let i = 0; i < d.data.length; i += 4) {
+                const lum = 0.3 * d.data[i] + 0.59 * d.data[i + 1] + 0.11 * d.data[i + 2];
+                d.data[i] = d.data[i + 1] = d.data[i + 2] = 255;
+                d.data[i + 3] = lum > 130 ? 255 : 0;
+            }
+            x.putImageData(d, 0, 0);
+            return c;
+        }
+
+        // Desenha a identificação (arte + campos) no canvas. A pré-visualização, a impressão, o Word e o PowerPoint usam o mesmo desenho.
+        function identDesenhar(canvas, imgs, f) {
             const ctx = canvas.getContext('2d');
+            const pb = f.estilo === 'pb';
+            const R = IDENT_A4_RECORTE;
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.setTransform(2, 0, 0, 2, 0, 0);
-            ctx.drawImage(arte, 0, 0, 1344, 756);
+
+            const caminho = pontos => {
+                ctx.beginPath();
+                pontos.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+                ctx.closePath();
+            };
+
+            if (pb) {
+                // Preto e branco: logo, placas pretas, faixa do TP branca com borda preta, ícones e detalhes em branco
+                ctx.lineJoin = 'round';
+                ctx.drawImage(imgs.logo, 60, 18, 614, 236);
+                ctx.fillStyle = '#000000';
+                [R.data, R.linha, R.loja, R.qtd, R.pallet].forEach(p => { caminho(p); ctx.fill(); });
+                // separação entre a placa da data e a da linha
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(740, 120, 620, 5);
+                // faixa do TP: branca com borda preta grossa
+                ctx.save();
+                caminho(R.tp);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.clip();
+                ctx.lineWidth = 16;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+                ctx.restore();
+                // ícones da arte (calendário e caixa), em branco
+                ctx.drawImage(imgs.calendario, 808, 34, 68, 70);
+                ctx.drawImage(imgs.caixa, 70, 490, 95, 95);
+                ctx.fillStyle = '#ffffff';
+                // barra ao lado do ícone da caixa e barra da placa do pallet
+                ctx.fillRect(184, 500, 9, 80);
+                ctx.fillRect(1062, 718, 228, 11);
+                // marcador de local (placa da linha)
+                ctx.beginPath();
+                ctx.moveTo(847, 195);
+                ctx.bezierCurveTo(838, 180, 825, 170, 825, 155);
+                ctx.arc(847, 155, 22, Math.PI, 0);
+                ctx.bezierCurveTo(869, 170, 856, 180, 847, 195);
+                ctx.fill();
+                ctx.fillStyle = '#000000';
+                ctx.beginPath(); ctx.arc(847, 155, 8, 0, Math.PI * 2); ctx.fill();
+            } else if (f.fundo) {
+                ctx.drawImage(imgs.arte, 0, 0, 1344, 756);
+            } else {
+                // Colorida sem o galpão: recorta só as placas (logo, data, linha e faixas), sem a foto do fundo
+                ctx.save();
+                ctx.beginPath();
+                Object.values(R).forEach(pontos => {
+                    pontos.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+                    ctx.closePath();
+                });
+                ctx.clip();
+                ctx.drawImage(imgs.arte, 0, 0, 1344, 756);
+                ctx.restore();
+            }
 
             const prata = ['#ffffff', '#f4f4f4', '#cfcfcf'];
             const preto = ['#111111', '#0b0b0b', '#000000'];
@@ -20325,14 +20481,19 @@ ${folhas.join('\n')}
                 ctx.transform(escala * 0.94, 0, -0.12 * escala, escala, 0, 0);
                 let cursor = alinhar === 'center' ? -total / 2 : 0;
                 partes.forEach(([texto, cores], i) => {
-                    const g = ctx.createLinearGradient(0, -tam * 0.7, 0, 0);
-                    g.addColorStop(0, cores[0]); g.addColorStop(0.55, cores[1]); g.addColorStop(1, cores[2]);
-                    if (cores !== preto) {
-                        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-                        ctx.fillText(texto, cursor + 2, 3);
+                    if (pb) {
+                        ctx.fillStyle = cores === preto ? '#000000' : '#ffffff';
+                        ctx.fillText(texto, cursor, 0);
+                    } else {
+                        const g = ctx.createLinearGradient(0, -tam * 0.7, 0, 0);
+                        g.addColorStop(0, cores[0]); g.addColorStop(0.55, cores[1]); g.addColorStop(1, cores[2]);
+                        if (cores !== preto) {
+                            ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                            ctx.fillText(texto, cursor + 2, 3);
+                        }
+                        ctx.fillStyle = g;
+                        ctx.fillText(texto, cursor, 0);
                     }
-                    ctx.fillStyle = g;
-                    ctx.fillText(texto, cursor, 0);
                     cursor += larguras[i];
                 });
                 ctx.restore();
@@ -20341,6 +20502,8 @@ ${folhas.join('\n')}
             const data = f.data ? f.data.split('-').reverse().map((p, i) => i === 2 ? p.slice(-2) : p).join('/') : '';
             const maiusc = s => String(s || '').trim().toUpperCase();
 
+            // No preto e branco o "DATA:" da arte (amarelo) é reescrito em branco
+            if (pb) escrever([['DATA:', prata]], 912, 73, 54, 140, 'left');
             escrever([[data, prata]], 1068, 73, 54, 215, 'left');
             escrever([[f.linha, prata]], 1096, 164, 52, 362);
             escrever([['TP: ' + maiusc(f.tp), preto]], 468, 313, 88, 730);
@@ -20352,45 +20515,67 @@ ${folhas.join('\n')}
         function IdentFolhaA4() {
             const [f, setF] = useState(() => ({
                 data: identHoje(), linha: IDENT_LINHAS[0], tp: 'CONTAGEM', loja: 'BH. SHOPPING',
-                qtd: '10', pallet: '1', total: '1'
+                qtd: '10', pallet: '1', total: '1', copias: '1', estilo: 'cor', fundo: true
             }));
-            const [arte, setArte] = useState(null);
+            const [imgs, setImgs] = useState(null);
+            const [enviando, setEnviando] = useState(false);
             const canvasRef = useRef(null);
             const mudar = (campo, valor) => setF(prev => ({ ...prev, [campo]: valor }));
             const soNumeros = v => v.replace(/\D/g, '').slice(0, 4);
 
             useEffect(() => {
                 let ativo = true;
-                const img = new Image();
-                img.onload = () => {
-                    const pronto = () => { if (ativo) setArte(img); };
-                    const fonte = new FontFace('IdentFonte', `url(${IDENT_FONTE})`, { weight: '900' });
-                    fonte.load().then(x => { document.fonts.add(x); pronto(); }).catch(pronto);
-                };
-                img.src = IDENT_ARTE;
+                const fonte = new FontFace('IdentFonte', `url(${IDENT_FONTE})`, { weight: '900' });
+                const carregarFonte = fonte.load().then(x => { document.fonts.add(x); }).catch(() => {});
+                Promise.all([identCarregar(IDENT_ARTE), identCarregar(IDENT_ZEBRA_LOGO), carregarFonte])
+                    .then(([arte, logo]) => {
+                        if (!ativo) return;
+                        setImgs({
+                            arte, logo,
+                            calendario: identIconeBranco(arte, 808, 34, 68, 70),
+                            caixa: identIconeBranco(arte, 70, 490, 95, 95)
+                        });
+                    });
                 return () => { ativo = false; };
             }, []);
 
             useEffect(() => {
-                if (arte && canvasRef.current) identDesenhar(canvasRef.current, arte, f);
-            }, [arte, f]);
+                if (imgs && canvasRef.current) identDesenhar(canvasRef.current, imgs, f);
+            }, [imgs, f]);
+
+            const copias = Math.min(500, parseInt(f.copias, 10) || 0);
+            // Colorida com o galpão é uma foto (JPEG); as demais têm cores chapadas (PNG)
+            const tipoImagem = () => (f.estilo === 'cor' && f.fundo) ? 'image/jpeg' : 'image/png';
 
             const imprimir = () => {
-                if (!arte) return;
-                const imagem = canvasRef.current.toDataURL('image/jpeg', 0.95);
+                if (!imgs) return;
+                const folhas = copias || 1;
+                const imagem = canvasRef.current.toDataURL(tipoImagem(), 0.95);
                 const janela = window.open('', '_blank');
                 if (!janela) { alert('⚠️ O navegador bloqueou a janela de impressão. Libere os pop-ups e tente novamente.'); return; }
                 janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Identificação A4</title>
 <style>
   @page { size:A4 landscape; margin:0; }
   * { margin:0; padding:0; }
-  html, body { width:297mm; height:209mm; overflow:hidden; }
-  body { display:flex; align-items:center; justify-content:center; }
+  .pag { width:297mm; height:209mm; overflow:hidden; display:flex; align-items:center; justify-content:center; break-after:page; page-break-after:always; }
+  .pag:last-child { break-after:auto; page-break-after:auto; }
   img { width:285mm; height:auto; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 </style></head><body>
-<img src="${imagem}" onload="setTimeout(function(){ window.focus(); window.print(); }, 200)">
+<div class="pag"><img src="${imagem}" onload="if(window.__f)return;window.__f=1;var p=this.parentNode;for(var i=1;i<${folhas};i++){p.parentNode.appendChild(p.cloneNode(true));}setTimeout(function(){ window.focus(); window.print(); }, 300)"></div>
 </body></html>`);
                 janela.document.close();
+            };
+
+            const gerar = async (funcao) => {
+                if (!imgs || !copias) return;
+                setEnviando(true);
+                try {
+                    await funcao(canvasRef.current.toDataURL(tipoImagem(), 0.95), copias, IDENT_FORMATO_A4);
+                } catch (e) {
+                    console.error(e);
+                    alert('⚠️ Não foi possível gerar o arquivo: ' + e.message);
+                }
+                setEnviando(false);
             };
 
             const campo = 'w-full border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-400';
@@ -20399,7 +20584,7 @@ ${folhas.join('\n')}
             return (
                 <div>
                     <h2 className="text-2xl font-bold text-gray-800 mb-1">🏷️ Identificações</h2>
-                    <p className="text-gray-500 text-sm mb-4">Folha A4 (paisagem). Preencha os campos, confira a pré-visualização e imprima.</p>
+                    <p className="text-gray-500 text-sm mb-4">Folha A4 (paisagem). Preencha os campos, confira a pré-visualização e imprima, ou gere o arquivo em Word ou PowerPoint.</p>
                     <div className="flex flex-wrap gap-6 items-start">
                         <div className="space-y-3" style={{flex:'1 1 260px', maxWidth:340}}>
                             <div>
@@ -20435,10 +20620,37 @@ ${folhas.join('\n')}
                                     <input type="text" inputMode="numeric" aria-label="Total de pallets" className={campo} value={f.total} onChange={e => mudar('total', soNumeros(e.target.value))} />
                                 </div>
                             </div>
-                            <button type="button" onClick={imprimir} disabled={!arte}
+                            <div>
+                                <label className={rotulo}>Quantidade de folhas (máx. 500)</label>
+                                <input type="text" inputMode="numeric" className={campo} value={f.copias} onChange={e => mudar('copias', e.target.value.replace(/\D/g, '').slice(0, 3))} />
+                            </div>
+                            <div>
+                                <span className={rotulo}>Impressão</span>
+                                {[['cor', 'Colorida (igual à arte)'], ['pb', 'Preto e branco']].map(([id, nome]) => (
+                                    <label key={id} className="flex items-center gap-2 py-1 cursor-pointer text-gray-700">
+                                        <input type="radio" name="identEstiloA4" checked={f.estilo === id} onChange={() => mudar('estilo', id)} />
+                                        {nome}
+                                    </label>
+                                ))}
+                                <label className="flex items-center gap-2 py-1 cursor-pointer text-gray-700">
+                                    <input type="checkbox" checked={f.fundo} disabled={f.estilo === 'pb'} onChange={e => mudar('fundo', e.target.checked)} />
+                                    Com o fundo do galpão
+                                </label>
+                            </div>
+                            <button type="button" onClick={imprimir} disabled={!imgs}
                                 className="w-full text-white font-bold py-3 rounded-xl disabled:opacity-60"
                                 style={{background:'linear-gradient(135deg,#dc2626,#991b1b)'}}>
                                 🖨️ Imprimir folha A4
+                            </button>
+                            <button type="button" onClick={() => gerar(identGerarWord)} disabled={!imgs || !copias || enviando}
+                                className="w-full text-white font-bold py-3 rounded-xl disabled:opacity-60"
+                                style={{background:'#1d4ed8'}}>
+                                📄 Gerar Word ({copias} folha(s))
+                            </button>
+                            <button type="button" onClick={() => gerar(identGerarPowerPoint)} disabled={!imgs || !copias || enviando}
+                                className="w-full text-white font-bold py-3 rounded-xl disabled:opacity-60"
+                                style={{background:'#c2410c'}}>
+                                📊 Gerar PowerPoint ({copias} folha(s))
                             </button>
                         </div>
                         <div style={{flex:'3 1 480px', minWidth:0}}>
@@ -20578,33 +20790,42 @@ ${folhas.join('\n')}
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
 
-        async function identGerarWord(imagem, copias) {
+        // Formatos de página dos arquivos Word e PowerPoint (medidas em milímetros)
+        const IDENT_FORMATO_ZEBRA = { arquivo: 'Etiqueta_Zebra_100x80', pagina: [100, 80], imagem: [100, 80] };
+        const IDENT_FORMATO_A4 = { arquivo: 'Identificacao_A4', pagina: [297, 210], imagem: [285, 285 * 756 / 1344] };
+
+        async function identGerarWord(imagem, copias, formato = IDENT_FORMATO_ZEBRA) {
             const zip = new window.JSZip();
-            const cx = 3600000, cy = 2880000;   // 100 x 80 mm
-            const figura = n => `<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${n}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:wrapNone/><wp:docPr id="${n}" name="Etiqueta ${n}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="etiqueta.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
+            const mm = 36000;   // EMU por milímetro
+            const cx = Math.round(formato.imagem[0] * mm), cy = Math.round(formato.imagem[1] * mm);
+            const dx = Math.round((formato.pagina[0] - formato.imagem[0]) / 2 * mm), dy = Math.round((formato.pagina[1] - formato.imagem[1]) / 2 * mm);
+            const pgW = Math.round(formato.pagina[0] * 56.6929), pgH = Math.round(formato.pagina[1] * 56.6929);   // twips
+            const ext = imagem.startsWith('data:image/jpeg') ? 'jpeg' : 'png';
+            const figura = n => `<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${n}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${dx}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${dy}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:wrapNone/><wp:docPr id="${n}" name="Etiqueta ${n}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="etiqueta.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
             let corpo = '';
             for (let n = 1; n <= copias; n++) {
                 corpo += `<w:p><w:pPr>${n > 1 ? '<w:pageBreakBefore/>' : ''}<w:spacing w:before="0" w:after="0"/></w:pPr><w:r>${figura(n)}</w:r></w:p>`;
             }
             const cab = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-            zip.file('[Content_Types].xml', `${cab}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+            zip.file('[Content_Types].xml', `${cab}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
             zip.file('_rels/.rels', `${cab}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
-            zip.file('word/_rels/document.xml.rels', `${cab}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/etiqueta.png"/></Relationships>`);
-            zip.file('word/media/etiqueta.png', imagem.split(',')[1], { base64: true });
-            zip.file('word/document.xml', `${cab}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${corpo}<w:sectPr><w:pgSz w:w="5669" w:h="4535" w:orient="landscape"/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+            zip.file('word/_rels/document.xml.rels', `${cab}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/etiqueta.${ext}"/></Relationships>`);
+            zip.file(`word/media/etiqueta.${ext}`, imagem.split(',')[1], { base64: true });
+            zip.file('word/document.xml', `${cab}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${corpo}<w:sectPr><w:pgSz w:w="${pgW}" w:h="${pgH}" w:orient="landscape"/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`);
             const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-            identBaixarArquivo(blob, 'Etiqueta_Zebra_100x80.docx');
+            identBaixarArquivo(blob, `${formato.arquivo}.docx`);
         }
 
-        async function identGerarPowerPoint(imagem, copias) {
+        async function identGerarPowerPoint(imagem, copias, formato = IDENT_FORMATO_ZEBRA) {
             const pptx = new window.PptxGenJS();
-            const w = 100 / 25.4, h = 80 / 25.4;
+            const w = formato.pagina[0] / 25.4, h = formato.pagina[1] / 25.4;
+            const iw = formato.imagem[0] / 25.4, ih = formato.imagem[1] / 25.4;
             pptx.defineLayout({ name: 'ETIQUETA', width: w, height: h });
             pptx.layout = 'ETIQUETA';
             // a imagem fica no modelo, assim o arquivo não cresce com a quantidade
-            pptx.defineSlideMaster({ title: 'ETIQUETA_100X80', objects: [{ image: { x: 0, y: 0, w, h, data: imagem } }] });
+            pptx.defineSlideMaster({ title: 'ETIQUETA_100X80', objects: [{ image: { x: (w - iw) / 2, y: (h - ih) / 2, w: iw, h: ih, data: imagem } }] });
             for (let n = 0; n < copias; n++) pptx.addSlide({ masterName: 'ETIQUETA_100X80' });
-            await pptx.writeFile({ fileName: 'Etiqueta_Zebra_100x80.pptx' });
+            await pptx.writeFile({ fileName: `${formato.arquivo}.pptx` });
         }
 
         function IdentEtiquetaZebra() {
@@ -20698,7 +20919,7 @@ ${folhas.join('\n')}
             return (
                 <div>
                     <div className="flex gap-2 mb-4 flex-wrap">
-                        {[['a4', '📄 Folha A4'], ['zebra', '🏷️ Etiqueta Zebra']].map(([id, nome]) => (
+                        {[['a4', '📄 Identificações'], ['zebra', '🏷️ Etiqueta Zebra']].map(([id, nome]) => (
                             <button key={id} type="button" onClick={() => setModelo(id)}
                                 className="px-4 py-2 rounded-xl font-bold border"
                                 style={modelo === id ? {background:'#04234a', color:'#fff', borderColor:'#04234a'} : {background:'#fff', color:'#334155', borderColor:'#cbd5e1'}}>
