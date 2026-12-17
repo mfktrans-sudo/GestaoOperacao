@@ -20665,7 +20665,7 @@ ${folhas.join('\n')}
                 const url = URL.createObjectURL(new Blob([gerarZPL()], { type: 'text/plain' }));
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = 'etiqueta_100x80.zpl';
+                a.download = 'etiqueta_100x80_zebra.txt';
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
             };
@@ -20744,7 +20744,7 @@ ${folha.repeat(copias)}
                                 {enviando ? '⏳ Enviando...' : `🖨️ Imprimir ${copias} direto na Zebra`}
                             </button>
                             <button type="button" onClick={baixarZPL} disabled={!imgs || !copias} className="w-full font-bold py-2 rounded-xl border border-gray-300 text-gray-700">
-                                ⬇️ Baixar arquivo ZPL
+                                ⬇️ Baixar arquivo para a Zebra (.txt)
                             </button>
                             <button type="button" onClick={imprimir} disabled={!imgs || !copias} className="w-full py-2 text-sm text-gray-500 underline">
                                 Imprimir pelo navegador
