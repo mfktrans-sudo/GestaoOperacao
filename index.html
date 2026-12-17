@@ -20569,7 +20569,7 @@ ${folhas.join('\n')}
         }
 
         function IdentEtiquetaZebra() {
-            const [f, setF] = useState({ tp: 'CONTAGEM', loja: 'BH. SHOPPING', copias: '100', estilo: 'cor', girar: false, fundo: false });
+            const [f, setF] = useState({ tp: 'CONTAGEM', loja: 'BH. SHOPPING', copias: '100', estilo: 'pb', girar: false, fundo: false });
             const [imgs, setImgs] = useState(null);
             const canvasRef = useRef(null);
             const mudar = (campo, valor) => setF(prev => ({ ...prev, [campo]: valor }));
