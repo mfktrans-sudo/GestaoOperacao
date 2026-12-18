@@ -20829,7 +20829,7 @@ ${folhas.join('\n')}
         }
 
         function IdentEtiquetaZebra() {
-            const [f, setF] = useState({ tp: 'CONTAGEM', loja: 'BH. SHOPPING', copias: '100', estilo: 'pb', girar: false, fundo: false });
+            const [f, setF] = useState({ tp: 'CONTAGEM', loja: 'BH. SHOPPING', copias: '1', estilo: 'pb', girar: false, fundo: false });
             const [enviando, setEnviando] = useState(false);
             const [imgs, setImgs] = useState(null);
             const canvasRef = useRef(null);
@@ -20848,7 +20848,7 @@ ${folhas.join('\n')}
                 if (imgs && canvasRef.current) identDesenharEtiqueta(canvasRef.current, imgs, f);
             }, [imgs, f]);
 
-            const copias = Math.min(500, parseInt(f.copias, 10) || 0);
+            const copias = 1;   // a etiqueta Zebra sempre sai com 1 única etiqueta (a quantidade é definida na impressão)
 
             const gerar = async (funcao) => {
                 if (!imgs || !copias) return;
@@ -20877,10 +20877,6 @@ ${folhas.join('\n')}
                             <div>
                                 <label className={rotulo}>Loja</label>
                                 <input type="text" className={campo} maxLength={40} value={f.loja} onChange={e => mudar('loja', e.target.value.toUpperCase())} />
-                            </div>
-                            <div>
-                                <label className={rotulo}>Quantidade de etiquetas (máx. 500)</label>
-                                <input type="text" inputMode="numeric" className={campo} value={f.copias} onChange={e => mudar('copias', e.target.value.replace(/\D/g, '').slice(0, 3))} />
                             </div>
                             <div>
                                 <span className={rotulo}>Impressão</span>
