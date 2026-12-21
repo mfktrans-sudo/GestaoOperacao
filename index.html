@@ -18914,6 +18914,8 @@ if(/[?&]_v=\d+/.test(location.search)){
                             tp: 'SÃO PAULO',
                             loja: dados.loja || '',
                             qtd: dados.volumes || '0',
+                            pre: dados.preremanejo || '',
+                            lacre: dados.lacre || '',
                             pallet: pallet || '1',
                             total: total || '1',
                             estilo: 'cor',
@@ -20512,12 +20514,28 @@ ${folhas.join('\n')}
             escrever([['LOJA: ' + maiusc(f.loja), prata]], 488, 409, 72, 765);
             escrever([['QTD: ', amarelo], [`${String(f.qtd).trim()} VOL`, prata]], 478, 545, 88, 525);
             escrever([[`${f.pallet}/${f.total}`, prata]], 1197, 672, 92, 160);
+
+            // Faixas de PRÉ (sempre) e LACRE (só quando preenchido), abaixo da quantidade
+            const semBarra = v => maiusc(v).replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
+            const faixaExtra = (rotuloFaixa, valor, topo) => {
+                caminho([[40, topo], [770, topo], [782, topo + 10], [768, topo + 58], [754, topo + 66], [34, topo + 66], [20, topo + 56], [28, topo + 10]]);
+                ctx.fillStyle = '#000000';
+                ctx.fill();
+                if (!pb) {
+                    ctx.lineWidth = 4;
+                    ctx.strokeStyle = '#ffc800';
+                    ctx.stroke();
+                }
+                escrever([[rotuloFaixa, amarelo], [valor, prata]], 400, topo + 33, 50, 690);
+            };
+            faixaExtra('PRÉ: ', semBarra(f.pre), 612);
+            if (semBarra(f.lacre)) faixaExtra('LACRE: ', semBarra(f.lacre), 686);
         }
 
         function IdentFolhaA4() {
             const [f, setF] = useState(() => ({
                 data: identHoje(), linha: IDENT_LINHAS[0], tp: 'CONTAGEM', loja: 'BH. SHOPPING',
-                qtd: '10', pallet: '1', total: '1', copias: '1', estilo: 'cor', fundo: true
+                qtd: '10', pre: '', lacre: '', pallet: '1', total: '1', copias: '1', estilo: 'cor', fundo: true
             }));
             const [imgs, setImgs] = useState(null);
             const [enviando, setEnviando] = useState(false);
@@ -20613,6 +20631,14 @@ ${folhas.join('\n')}
                             <div>
                                 <label className={rotulo}>Quantidade (volumes)</label>
                                 <input type="text" inputMode="numeric" className={campo} value={f.qtd} onChange={e => mudar('qtd', soNumeros(e.target.value))} />
+                            </div>
+                            <div>
+                                <label className={rotulo}>Pré-romaneio</label>
+                                <input type="text" className={campo} maxLength={60} value={f.pre} onChange={e => mudar('pre', e.target.value.toUpperCase())} />
+                            </div>
+                            <div>
+                                <label className={rotulo}>Lacre (opcional)</label>
+                                <input type="text" className={campo} maxLength={60} value={f.lacre} onChange={e => mudar('lacre', e.target.value.toUpperCase())} />
                             </div>
                             <div>
                                 <span className={rotulo}>Pallet (nº / total)</span>
