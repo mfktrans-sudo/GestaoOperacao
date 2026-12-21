@@ -20997,7 +20997,7 @@ ${folhas.join('\n')}
             const semana = new Date(data + 'T12:00:00').getDay();
             const grupo = semana === 6 ? 'sab' : semana === 5 || semana === 0 ? 'sexdom' : 'segqui';
             const params = (grupo === 'sab' ? sabado : grupos[grupo]) || {};
-            const vazio = (nome = '') => ({ nome, tipo: 'TS', nf: '', vol: '', cub: '' });
+            const vazio = (nome = '') => ({ nome, ref: '', q: {} });
             const [form, setForm] = React.useState({ opId: '', destinos: [vazio()] });
             const [pronto, setPronto] = React.useState('');
             const [msg, setMsg] = React.useState('');
@@ -21036,21 +21036,39 @@ ${folhas.join('\n')}
                 const lista = op.otimizada && Array.isArray(op.destinos) && op.destinos.length
                     ? op.destinos
                     : separar(op.operacao).map((nome, i, t) => t.length > 1 ? { nome } : { nome, nf: op.nf, vol: op.vol, cubagem: op.cubagem });
-                setForm({ opId, destinos: lista.map(d => ({ ...vazio(d.nome), nf: texto(d.nf), vol: texto(d.vol), cub: texto(d.cubagem) })) });
+                setForm({ opId, destinos: lista.map(d => ({ ...vazio(d.nome), ref: DEM_CAMPOS.some((c, i) => texto([d.nf, d.vol, d.cubagem][i])) ? 'No cadastro: ' + DEM_CAMPOS.map(([, n], i) => n + ' ' + (texto([d.nf, d.vol, d.cubagem][i]) || '0')).join(' | ') : '' })) });
                 setMsg(lista.length > 1 && !(op.otimizada && op.destinos) ? '⚠️ Carga sem divisão por destino no cadastro: preencha cada um.' : '');
             };
-            const mudarDestino = (i, campo, valor) => {
-                const partes = campo === 'nome' && form.destinos.length === 1 ? separar(valor) : [valor];
-                setForm({ ...form, destinos: partes.length > 1 ? partes.map(n => ({ ...form.destinos[0], nome: n, nf: '', vol: '', cub: '' })) : form.destinos.map((d, k) => k === i ? { ...d, [campo]: valor } : d) });
+            const mudarNome = (i, valor) => {
+                const partes = form.destinos.length === 1 ? separar(valor) : [valor];
+                setForm({ ...form, destinos: partes.length > 1 ? partes.map(n => vazio(n)) : form.destinos.map((d, k) => k === i ? { ...d, nome: valor } : d) });
             };
-            const totalCarro = c => Math.round(form.destinos.reduce((a, d) => a + demNum(d[c]), 0) * 1000) / 1000;
+            const mudarQtd = (i, t, c, v) => setForm({ ...form, destinos: form.destinos.map((d, k) => k === i ? { ...d, q: { ...d.q, [t]: { ...d.q[t], [c]: v } } } : d) });
+            const totalCarro = c => Math.round(form.destinos.reduce((a, d) => a + DEM_TIPOS.reduce((b, t) => b + demNum((d.q[t] || {})[c]), 0), 0) * 1000) / 1000;
             const lancar = () => {
                 const id = Date.now();
-                const destinos = form.destinos.map((d, i) => ({ id: id + i, carro: id, opId: form.opId, destino: d.nome.trim().toUpperCase(), tipo: d.tipo, nf: demNum(d.nf), vol: demNum(d.vol), cub: demNum(d.cub) }));
-                if (destinos.some(l => !l.destino || !(l.nf || l.vol || l.cub))) { setMsg('⚠️ Informe o nome e ao menos uma quantidade em cada destino.'); return; }
+                const porDestino = form.destinos.map(d => DEM_TIPOS.map(t => {
+                    const q = d.q[t] || {};
+                    return { carro: id, opId: form.opId, destino: d.nome.trim().toUpperCase(), tipo: t, nf: demNum(q.nf), vol: demNum(q.vol), cub: demNum(q.cub) };
+                }).filter(l => l.nf || l.vol || l.cub));
+                if (form.destinos.some((d, i) => !d.nome.trim() || !porDestino[i].length)) { setMsg('⚠️ Informe o nome e ao menos uma quantidade (TS, CROSS ou TZ) em cada destino.'); return; }
                 if (form.opId && linhas.some(l => l.opId === form.opId) && !window.confirm('Esta carga já foi lançada. Lançar novamente?')) return;
-                salvarLinhas([...linhas, ...destinos]);
+                salvarLinhas([...linhas, ...porDestino.flat().map((l, i) => ({ ...l, id: id + i }))]);
                 setForm({ opId: '', destinos: [vazio()] });
+            };
+            const [gerando, setGerando] = React.useState(false);
+            const baixarImagem = async () => {
+                setGerando(true);
+                try {
+                    const el = document.getElementById('dem-envio-poster');
+                    const canvas = await window.html2canvas(el, { scale: 1.5, backgroundColor: '#020a22', logging: false, useCORS: true, width: 1376, height: el.offsetHeight, windowWidth: 1376,
+                        onclone: doc => { const c = doc.getElementById('dem-envio-poster'); c.style.position = 'absolute'; c.style.left = '0px'; } });
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(await new Promise(r => canvas.toBlob(r, 'image/png')));
+                    a.download = 'demandas_' + data + '.png'; a.click();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+                } catch (e) { setMsg('❌ Erro ao gerar a imagem: ' + e.message); }
+                setGerando(false);
             };
             const carros = Object.values(linhas.reduce((m, l) => { (m[l.carro || l.id] = m[l.carro || l.id] || []).push(l); return m; }, {}));
             const baixar = async () => {
@@ -21073,6 +21091,7 @@ ${folhas.join('\n')}
                         <h2 className="text-2xl font-bold">📑 Demandas Operações</h2>
                         <label className="text-sm font-bold">Dia <input type="date" className={inp} value={data} onChange={e => e.target.value && setData(e.target.value)} /></label>
                         <button type="button" className={btn} style={{ background: '#047857' }} disabled={!ok || !linhas.length} onClick={baixar}>📥 Baixar Excel</button>
+                        <button type="button" className={btn} style={{ background: '#16a34a' }} disabled={!ok || !linhas.length || gerando} onClick={baixarImagem}>{gerando ? '⏳ Gerando...' : '📲 Imagem para WhatsApp'}</button>
                     </div>
                     {[['segqui', 'Segunda a quinta'], ['sexdom', 'Sexta e domingo'], ['sab', 'Sábado ' + data.split('-').reverse().join('/') + ' (vale só para esta data)']].filter(([g]) => g !== 'sab' || grupo === 'sab').map(([g, titulo]) => {
                         const valores = (g === 'sab' ? sabado : grupos[g]) || {};
@@ -21097,11 +21116,18 @@ ${folhas.join('\n')}
                         </select>
                         <datalist id="dem-destinos">{nomesDestino.map(n => <option key={n} value={n} />)}</datalist>
                         {form.destinos.map((d, i) => (
-                            <div key={i} className="grid grid-cols-2 md:grid-cols-6 gap-2 mb-2">
-                                <input className={inp} list="dem-destinos" placeholder={'Destino ' + (i + 1)} value={d.nome} onChange={e => mudarDestino(i, 'nome', e.target.value)} />
-                                <select className={inp} value={d.tipo} onChange={e => mudarDestino(i, 'tipo', e.target.value)}>{DEM_TIPOS.map(t => <option key={t}>{t}</option>)}</select>
-                                {DEM_CAMPOS.map(([c, n]) => <input key={c} className={inp} placeholder={n} inputMode="decimal" value={d[c]} onChange={e => mudarDestino(i, c, e.target.value)} />)}
-                                {form.destinos.length > 1 && <button type="button" className="text-red-600 font-bold" onClick={() => setForm({ ...form, destinos: form.destinos.filter((_, k) => k !== i) })}>Remover</button>}
+                            <div key={i} className="border rounded-lg p-3 mb-2">
+                                <div className="flex gap-2">
+                                    <input className={inp} list="dem-destinos" placeholder={'Destino ' + (i + 1)} value={d.nome} onChange={e => mudarNome(i, e.target.value)} />
+                                    {form.destinos.length > 1 && <button type="button" className="text-red-600 font-bold" onClick={() => setForm({ ...form, destinos: form.destinos.filter((_, k) => k !== i) })}>Remover</button>}
+                                </div>
+                                {d.ref && <div className="text-sm text-gray-600 mt-1">{d.ref}</div>}
+                                {DEM_TIPOS.map(t => (
+                                    <div key={t} className="grid grid-cols-4 gap-2 mt-2 items-center">
+                                        <b>{t}</b>
+                                        {DEM_CAMPOS.map(([c, n]) => <input key={c} className={inp} aria-label={t + ' ' + n} placeholder={n} inputMode="decimal" value={(d.q[t] || {})[c] || ''} onChange={e => mudarQtd(i, t, c, e.target.value)} />)}
+                                    </div>
+                                ))}
                             </div>
                         ))}
                         {form.destinos.length > 1 && <div className="font-bold mb-2">🚚 Carro fechado (1 carro, {form.destinos.length} destinos): {DEM_CAMPOS.map(([c, n]) => n + ' ' + demFmt(totalCarro(c))).join(' | ')}</div>}
@@ -21135,6 +21161,37 @@ ${folhas.join('\n')}
                             </React.Fragment>
                         )))}
                     </div>
+                    {(() => {
+                        const cel = { padding: '9px 6px', textAlign: 'center', fontSize: '16px', fontWeight: 600, color: '#eaf2ff', border: '1px solid rgba(96,165,250,.22)' };
+                        const caixa = { margin: '22px 22px 0', border: '2px solid rgba(70,140,255,.75)', borderRadius: '28px', padding: '16px', background: 'rgba(6,24,76,.92)' };
+                        const quadro = (titulo, cab, corpo) => (
+                            <div style={caixa}>
+                                <div style={{ fontSize: '26px', fontWeight: 800, marginBottom: '14px' }}>{titulo}</div>
+                                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                    <thead><tr style={{ background: 'rgba(12,38,110,.95)' }}>{cab.map(c => <th key={c} style={{ ...cel, color: '#fff', fontWeight: 800 }}>{c}</th>)}</tr></thead>
+                                    <tbody>{corpo.map((l, i) => <tr key={i} style={{ background: i % 2 ? 'rgba(18,48,130,.45)' : 'rgba(8,28,88,.55)' }}>{l.map((v, k) => <td key={k} style={cel}>{v}</td>)}</tr>)}</tbody>
+                                </table>
+                            </div>
+                        );
+                        const cards = [[carros.length, 'Total de Carros', '#1d4ed8', 'blue'], [demSoma(linhas, 'nf'), 'Total NF', '#7c3aed', 'purple'], [demSoma(linhas, 'vol'), 'Total Volume', '#ea580c', 'orange'], [demSoma(linhas, 'cub'), 'Total Cubagem', '#16a34a', 'green']];
+                        const comMeta = analise.filter(a => a.meta);
+                        return (
+                            <div id="dem-envio-poster" aria-hidden="true" style={{ position: 'fixed', left: '-20000px', top: 0, width: '1376px', paddingBottom: '22px', color: '#fff', background: '#020a22' }}>
+                                <img src={POSTER_HEADER_IMG} alt="" style={{ display: 'block', width: '1376px' }} />
+                                <div style={{ fontSize: '28px', fontWeight: 800, textAlign: 'center', padding: '8px' }}>Demandas Operações: {data.split('-').reverse().join('/')}</div>
+                                <div style={{ display: 'flex', gap: '24px', padding: '8px 22px 0' }}>
+                                    {cards.map(([n, rotulo, cor, ic]) => (
+                                        <div key={rotulo} style={{ flex: 1, height: '142px', borderRadius: '22px', background: cor, border: '2px solid rgba(255,255,255,.45)', display: 'flex', alignItems: 'center', padding: '0 14px' }}>
+                                            <img src={POSTER_ICONS[ic]} alt="" style={{ width: '90px', height: '90px' }} />
+                                            <div style={{ flex: 1, textAlign: 'center' }}><div style={{ fontSize: '46px', fontWeight: 800 }}>{demFmt(n)}</div><div style={{ fontSize: '19px', fontWeight: 600 }}>{rotulo}</div></div>
+                                        </div>
+                                    ))}
+                                </div>
+                                {quadro('📊 Dados Detalhados', ['Carro', 'Destino', 'Operação', 'NF', 'Volume', 'Cubagem'], carros.flatMap((g, n) => g.map(l => [n + 1, l.destino, l.tipo, demFmt(l.nf), demFmt(l.vol), demFmt(l.cub)])))}
+                                {comMeta.length > 0 && quadro('🎯 Análise dos Parâmetros', ['Operação', 'Indicador', 'Lançado', 'Parâmetro', 'Situação'], comMeta.map(a => [a.t, a.nome, demFmt(a.real), demFmt(a.meta), a.dif > 0 ? '🔴 Passando ' + demFmt(a.dif) : '🟢 Saldo ' + demFmt(-a.dif)]))}
+                            </div>
+                        );
+                    })()}
                 </div>
             );
         }
