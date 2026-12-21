@@ -2424,7 +2424,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                 <div className="text-center py-10 text-gray-500 font-semibold">Carregando permissões...</div>
                             ) : (<>
                             {abaSelecionada === 'identificacoes' && <Identificacoes />}
-                            {abaSelecionada === 'demandas' && <DemandasOperacoes db={db} dataInicial={dataSelecionada} />}
+                            {abaSelecionada === 'demandas' && <DemandasOperacoes db={db} dataInicial={dataSelecionada} operacoes={operacoes} listaOperacoes={listaOperacoes} />}
                             {abaSelecionada === 'torre' && (
                                 <TorreDeControle operacoes={operacoes} listaOperacoes={listaOperacoes} />
                             )}
@@ -20961,7 +20961,7 @@ ${folhas.join('\n')}
             const wb = X.utils.book_new();
             const add = (nome, aoa) => { const ws = X.utils.aoa_to_sheet(aoa); ws['!cols'] = aoa[aoa.length > 2 ? 2 : 0].map(() => ({ wch: 20 })); X.utils.book_append_sheet(wb, ws, nome); };
             add('Tabela Dinâmica', [['Demandas de ' + dia], [], ...resumo]);
-            add('Lançamentos', [['Data', 'Destino', 'Operação', 'Notas', 'Volumes', 'Cubagem'], ...linhas.map(l => [dia, l.destino, l.tipo, l.nf, l.vol, l.cub])]);
+            add('Lançamentos', [['Data', 'Destino', 'Operação', 'Notas', 'Volumes', 'Cubagem', 'Carro'], ...linhas.map(l => [dia, l.destino, l.tipo, l.nf, l.vol, l.cub, [...new Set(linhas.map(a => a.carro || a.id))].indexOf(l.carro || l.id) + 1])]);
             add('Análise', [['Operação', 'Indicador', 'Lançado', 'Parâmetro', 'Diferença', '% do parâmetro', 'Status'], ...demAnalise(linhas, params).map(a => [a.t, a.nome, a.real, a.meta || '', a.meta ? a.dif : '', a.meta ? Math.round(a.pct * 1000) / 10 + '%' : '', a.status])]);
             // Injeta a tabela dinâmica nativa do Excel (a biblioteca XLSX não cria sozinha)
             const zip = await window.JSZip.loadAsync(X.write(wb, { bookType: 'xlsx', type: 'array' }));
@@ -20988,7 +20988,7 @@ ${folhas.join('\n')}
             return zip;
         }
 
-        function DemandasOperacoes({ db, dataInicial }) {
+        function DemandasOperacoes({ db, dataInicial, operacoes, listaOperacoes }) {
             const [data, setData] = React.useState(dataInicial);
             const [linhas, setLinhas] = React.useState([]);
             const [grupos, setGrupos] = React.useState({});
@@ -20996,7 +20996,8 @@ ${folhas.join('\n')}
             const semana = new Date(data + 'T12:00:00').getDay();
             const grupo = semana === 6 ? 'sab' : semana === 5 || semana === 0 ? 'sexdom' : 'segqui';
             const params = (grupo === 'sab' ? sabado : grupos[grupo]) || {};
-            const [form, setForm] = React.useState({ destino: '', tipo: 'TS', nf: '', vol: '', cub: '' });
+            const vazio = (nome = '') => ({ nome, tipo: 'TS', nf: '', vol: '', cub: '' });
+            const [form, setForm] = React.useState({ opId: '', destinos: [vazio()] });
             const [pronto, setPronto] = React.useState('');
             const [msg, setMsg] = React.useState('');
             const ler = async id => db ? await db.getConfig(id) : JSON.parse(localStorage.getItem(id) || 'null');
@@ -21005,7 +21006,7 @@ ${folhas.join('\n')}
                 catch (e) { setMsg('❌ Não foi possível salvar: ' + e.message); return false; }
             };
             React.useEffect(() => {
-                let vivo = true; setPronto(''); setLinhas([]); setMsg('');
+                let vivo = true; setPronto(''); setLinhas([]); setMsg(''); setForm({ opId: '', destinos: [vazio()] });
                 (async () => {
                     try {
                         const [d, p] = await Promise.all([ler('demandas_' + data), ler('demandas_parametros')]);
@@ -21018,12 +21019,39 @@ ${folhas.join('\n')}
             }, [data, db]);
             const ok = pronto === data;
             const salvarLinhas = async novas => { const ant = linhas; setLinhas(novas); if (!(await gravar('demandas_' + data, { linhas: novas }))) setLinhas(ant); };
-            const lancar = () => {
-                const l = { id: Date.now(), destino: form.destino.trim().toUpperCase(), tipo: form.tipo, nf: demNum(form.nf), vol: demNum(form.vol), cub: demNum(form.cub) };
-                if (!l.destino || !(l.nf || l.vol || l.cub)) { setMsg('⚠️ Informe o destino e ao menos uma quantidade.'); return; }
-                salvarLinhas([...linhas, l]);
-                setForm({ destino: '', tipo: form.tipo, nf: '', vol: '', cub: '' });
+            // Mesma regra do Cadastrar: nome com "/" abre um campo para cada destino
+            const separar = nome => {
+                const t = String(nome || ''), i = t.indexOf('-'), j = t.indexOf('/');
+                if (j < 0) return [t];
+                const n = (i >= 0 && i < j ? t.slice(i + 1) : t).split('/').map(v => v.trim()).filter(Boolean);
+                return n.length >= 2 ? n : [t];
             };
+            const doDia = (operacoes || []).filter(op => op.data === data && !op.cargaCancelada);
+            const nomesDestino = [...new Set([...(listaOperacoes || []), ...doDia.map(op => ({ nome: op.operacao }))].map(op => op.nome).filter(Boolean))].sort();
+            const texto = v => { const n = parseFloat(String(v || 0).replace(',', '.')); return n ? String(n).replace('.', ',') : ''; };
+            const abrirCarga = opId => {
+                const op = doDia.find(a => String(a.id) === opId);
+                if (!op) { setForm({ opId: '', destinos: [vazio()] }); return; }
+                const lista = op.otimizada && Array.isArray(op.destinos) && op.destinos.length
+                    ? op.destinos
+                    : separar(op.operacao).map((nome, i, t) => t.length > 1 ? { nome } : { nome, nf: op.nf, vol: op.vol, cubagem: op.cubagem });
+                setForm({ opId, destinos: lista.map(d => ({ ...vazio(d.nome), nf: texto(d.nf), vol: texto(d.vol), cub: texto(d.cubagem) })) });
+                setMsg(lista.length > 1 && !(op.otimizada && op.destinos) ? '⚠️ Carga sem divisão por destino no cadastro: preencha cada um.' : '');
+            };
+            const mudarDestino = (i, campo, valor) => {
+                const partes = campo === 'nome' && form.destinos.length === 1 ? separar(valor) : [valor];
+                setForm({ ...form, destinos: partes.length > 1 ? partes.map(n => ({ ...form.destinos[0], nome: n, nf: '', vol: '', cub: '' })) : form.destinos.map((d, k) => k === i ? { ...d, [campo]: valor } : d) });
+            };
+            const totalCarro = c => Math.round(form.destinos.reduce((a, d) => a + demNum(d[c]), 0) * 1000) / 1000;
+            const lancar = () => {
+                const id = Date.now();
+                const destinos = form.destinos.map((d, i) => ({ id: id + i, carro: id, opId: form.opId, destino: d.nome.trim().toUpperCase(), tipo: d.tipo, nf: demNum(d.nf), vol: demNum(d.vol), cub: demNum(d.cub) }));
+                if (destinos.some(l => !l.destino || !(l.nf || l.vol || l.cub))) { setMsg('⚠️ Informe o nome e ao menos uma quantidade em cada destino.'); return; }
+                if (form.opId && linhas.some(l => l.opId === form.opId) && !window.confirm('Esta carga já foi lançada. Lançar novamente?')) return;
+                salvarLinhas([...linhas, ...destinos]);
+                setForm({ opId: '', destinos: [vazio()] });
+            };
+            const carros = Object.values(linhas.reduce((m, l) => { (m[l.carro || l.id] = m[l.carro || l.id] || []).push(l); return m; }, {}));
             const baixar = async () => {
                 try {
                     const zip = await demExcel(data, linhas, params);
@@ -21062,11 +21090,23 @@ ${folhas.join('\n')}
                     })}
                     <div className="border rounded-xl p-4">
                         <h3 className="font-bold mb-2">Lançar demanda</h3>
-                        <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-                            <input className={inp} placeholder="Destino" value={form.destino} onChange={e => setForm({ ...form, destino: e.target.value })} />
-                            <select className={inp} value={form.tipo} onChange={e => setForm({ ...form, tipo: e.target.value })}>{DEM_TIPOS.map(t => <option key={t}>{t}</option>)}</select>
-                            {DEM_CAMPOS.map(([c, n]) => <input key={c} className={inp} placeholder={n} inputMode="decimal" value={form[c]} onChange={e => setForm({ ...form, [c]: e.target.value })} />)}
-                            <button type="button" className={btn} style={azul} disabled={!ok} onClick={lancar}>Lançar</button>
+                        <select className={inp + ' mb-2'} value={form.opId} onChange={e => abrirCarga(e.target.value)}>
+                            <option value="">{doDia.length ? 'Buscar carga do dia no Dashboard (ou preencha abaixo)' : 'Nenhuma carga cadastrada neste dia: preencha abaixo'}</option>
+                            {doDia.map(op => <option key={op.id} value={String(op.id)}>{(linhas.some(l => l.opId === String(op.id)) ? '✔ lançada: ' : '') + op.operacao + (op.placa ? ' (' + op.placa + ')' : '')}</option>)}
+                        </select>
+                        <datalist id="dem-destinos">{nomesDestino.map(n => <option key={n} value={n} />)}</datalist>
+                        {form.destinos.map((d, i) => (
+                            <div key={i} className="grid grid-cols-2 md:grid-cols-6 gap-2 mb-2">
+                                <input className={inp} list="dem-destinos" placeholder={'Destino ' + (i + 1)} value={d.nome} onChange={e => mudarDestino(i, 'nome', e.target.value)} />
+                                <select className={inp} value={d.tipo} onChange={e => mudarDestino(i, 'tipo', e.target.value)}>{DEM_TIPOS.map(t => <option key={t}>{t}</option>)}</select>
+                                {DEM_CAMPOS.map(([c, n]) => <input key={c} className={inp} placeholder={n} inputMode="decimal" value={d[c]} onChange={e => mudarDestino(i, c, e.target.value)} />)}
+                                {form.destinos.length > 1 && <button type="button" className="text-red-600 font-bold" onClick={() => setForm({ ...form, destinos: form.destinos.filter((_, k) => k !== i) })}>Remover</button>}
+                            </div>
+                        ))}
+                        {form.destinos.length > 1 && <div className="font-bold mb-2">🚚 Carro fechado (1 carro, {form.destinos.length} destinos): {DEM_CAMPOS.map(([c, n]) => n + ' ' + demFmt(totalCarro(c))).join(' | ')}</div>}
+                        <div className="flex gap-2 flex-wrap">
+                            <button type="button" className={btn} style={{ background: '#6d28d9' }} onClick={() => setForm({ ...form, destinos: [...form.destinos, vazio()] })}>+ Destino (carga otimizada)</button>
+                            <button type="button" className={btn} style={azul} disabled={!ok} onClick={lancar}>Lançar carro</button>
                         </div>
                         <div className="text-sm font-semibold mt-2" role="status">{ok ? msg : msg || '⏳ Carregando...'}</div>
                     </div>
@@ -21080,12 +21120,18 @@ ${folhas.join('\n')}
                         )))}
                     </div>
                     <div>
-                        <h3 className="font-bold mb-2">Lançamentos por destino</h3>
-                        {!linhas.length ? <p className="text-gray-500">Nenhum lançamento neste dia.</p> : tabela(['Destino', 'Operação', ...DEM_CAMPOS.map(c => c[1]), ''], [...linhas].sort((a, b) => a.destino.localeCompare(b.destino)).map(l => (
-                            <tr key={l.id} className="border-b">
-                                <td className="p-2">{l.destino}</td><td className="p-2">{l.tipo}</td>{DEM_CAMPOS.map(([c]) => <td key={c} className="p-2">{demFmt(l[c])}</td>)}
-                                <td className="p-2"><button type="button" className="text-red-600 font-bold" onClick={() => window.confirm('Excluir o lançamento de ' + l.destino + '?') && salvarLinhas(linhas.filter(a => a.id !== l.id))}>Excluir</button></td>
-                            </tr>
+                        <h3 className="font-bold mb-2">Lançamentos por carro: {carros.length} {carros.length === 1 ? 'carro' : 'carros'}</h3>
+                        {!linhas.length ? <p className="text-gray-500">Nenhum lançamento neste dia.</p> : tabela(['Destino', 'Operação', ...DEM_CAMPOS.map(c => c[1]), ''], carros.map((grupoCarro, n) => (
+                            <React.Fragment key={grupoCarro[0].id}>
+                                {grupoCarro.map(l => (
+                                    <tr key={l.id}><td className="p-2">{l.destino}</td><td className="p-2">{l.tipo}</td>{DEM_CAMPOS.map(([c]) => <td key={c} className="p-2">{demFmt(l[c])}</td>)}<td></td></tr>
+                                ))}
+                                <tr className="border-b-2 font-bold bg-gray-100">
+                                    <td className="p-2" colSpan="2">🚚 Carro {n + 1} fechado ({grupoCarro.length} {grupoCarro.length === 1 ? 'destino' : 'destinos'})</td>
+                                    {DEM_CAMPOS.map(([c]) => <td key={c} className="p-2">{demFmt(demSoma(grupoCarro, c))}</td>)}
+                                    <td className="p-2"><button type="button" className="text-red-600 font-bold" onClick={() => window.confirm('Excluir o carro ' + (n + 1) + ' inteiro?') && salvarLinhas(linhas.filter(a => !grupoCarro.includes(a)))}>Excluir</button></td>
+                                </tr>
+                            </React.Fragment>
                         )))}
                     </div>
                 </div>
