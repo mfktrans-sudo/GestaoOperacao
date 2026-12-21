@@ -2357,7 +2357,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                         <nav className="flex gap-2 mb-6 flex-wrap">
                             {(restritoAoFarolTP
                                 ? ['faroltp']
-                                : ['torre', 'dashboard', 'performance', 'graficos', 'capacidade', 'cadastrar', 'linhavermelha', 'conferenciapres', 'expedicao', 'identificacoes', 'faroltp', 'comunicacoes', 'planejamento', 'rotatividade5s', 'editar', 'gerenciar', 'relatorios', 'upload', ...(isAdmin ? ['configuracoes'] : [])]
+                                : ['torre', 'dashboard', 'performance', 'graficos', 'capacidade', 'cadastrar', 'linhavermelha', 'conferenciapres', 'expedicao', 'identificacoes', 'demandas', 'faroltp', 'comunicacoes', 'planejamento', 'rotatividade5s', 'editar', 'gerenciar', 'relatorios', 'upload', ...(isAdmin ? ['configuracoes'] : [])]
                             ).filter(aba => !carregandoAcesso && (!abasPermitidas || abasPermitidas.includes(aba))).map(aba => (
                                 <button
                                     key={aba}
@@ -2389,6 +2389,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                     {aba === 'conferenciapres' && <><span className="icon-pulse inline-block">✅</span> Conferência de Prés</>}
                                     {aba === 'expedicao' && <><span className="icon-pulse inline-block">📦</span> Controle de Expedição</>}
                                     {aba === 'identificacoes' && <><span className="icon-pulse inline-block">🏷️</span> Identificações</>}
+                                    {aba === 'demandas' && <><span className="icon-pulse inline-block">📑</span> Demandas Operações</>}
                                     {aba === 'faroltp' && <><span className="icon-pulse inline-block">🚦</span> Farol Operacional TP</>}
                                     {aba === 'faroltp' && farolAtrasos > 0 && (
                                         <span style={{
@@ -2423,6 +2424,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                                 <div className="text-center py-10 text-gray-500 font-semibold">Carregando permissões...</div>
                             ) : (<>
                             {abaSelecionada === 'identificacoes' && <Identificacoes />}
+                            {abaSelecionada === 'demandas' && <DemandasOperacoes db={db} dataInicial={dataSelecionada} />}
                             {abaSelecionada === 'torre' && (
                                 <TorreDeControle operacoes={operacoes} listaOperacoes={listaOperacoes} />
                             )}
@@ -12681,7 +12683,7 @@ if(/[?&]_v=\d+/.test(location.search)){
                 ['expedicao', '📦 Controle de Expedição'], ['torre', '🗼 Torre de Controle'], ['dashboard', '📊 Dashboard'],
                 ['performance', '🏆 Performance'], ['graficos', '📈 Gráficos'], ['capacidade', '👥 Capacidade'],
                 ['cadastrar', '➕ Cadastrar'], ['linhavermelha', '🚦 Linha Vermelha'], ['conferenciapres', '✅ Conferência de Prés'], ['faroltp', '🚦 Farol Operacional TP'], ['identificacoes', '🏷️ Identificações'],
-                ['comunicacoes', '💬 Comunicações'], ['planejamento', '🎯 Planejamento Operacional'], ['rotatividade5s', '🔄 Rotatividade 5S'],
+                ['demandas', '📑 Demandas Operações'], ['comunicacoes', '💬 Comunicações'], ['planejamento', '🎯 Planejamento Operacional'], ['rotatividade5s', '🔄 Rotatividade 5S'],
                 ['editar', '✏️ Editar'], ['gerenciar', '🔧 Gerenciar Operações'], ['relatorios', '📋 Relatórios'], ['upload', '📤 Upload & Backup']
             ];
             const [acEmail, setAcEmail] = useState('');
@@ -20925,6 +20927,167 @@ ${folhas.join('\n')}
                     </div>
                     <div style={{display: modelo === 'a4' ? 'block' : 'none'}}><IdentFolhaA4 /></div>
                     <div style={{display: modelo === 'zebra' ? 'block' : 'none'}}><IdentEtiquetaZebra /></div>
+                </div>
+            );
+        }
+
+        // ========== DEMANDAS OPERAÇÕES ==========
+        const DEM_TIPOS = ['TS', 'CROSS', 'TZ'];
+        const DEM_CAMPOS = [['nf', 'Notas'], ['vol', 'Volumes'], ['cub', 'Cubagem (m³)']];
+        const demNum = v => { let s = String(v == null ? '' : v).trim(); if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); const n = Number(s); return isFinite(n) && n > 0 ? n : 0; };
+        const demFmt = n => (Math.round(n * 100) / 100).toLocaleString('pt-BR');
+        const demSoma = (l, c) => Math.round(l.reduce((a, x) => a + x[c], 0) * 1000) / 1000;
+        function demAnalise(linhas, params) {
+            return DEM_TIPOS.flatMap(t => DEM_CAMPOS.map(([c, nome]) => {
+                const real = demSoma(linhas.filter(x => x.tipo === t), c), meta = demNum((params[t] || {})[c]);
+                const dif = meta ? Math.round((real - meta) * 1000) / 1000 : 0;
+                return { t, nome, real, meta, dif, pct: meta ? real / meta : 0, status: !meta ? 'Sem parâmetro' : dif > 0 ? 'Passando' : 'Dentro' };
+            }));
+        }
+
+        async function demExcel(data, linhas, params) {
+            const X = window.XLSX, dia = data.split('-').reverse().join('/');
+            const x = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const uniq = c => [...new Set(linhas.map(l => l[c]))].sort();
+            const destinos = uniq('destino'), tipos = uniq('tipo');
+            const tot = (rot, l) => [rot, demSoma(l, 'nf'), demSoma(l, 'vol'), demSoma(l, 'cub')];
+            const resumo = [['Destino / Operação', 'Soma de Notas', 'Soma de Volumes', 'Soma de Cubagem']];
+            destinos.forEach(d => {
+                const l = linhas.filter(a => a.destino === d);
+                resumo.push(tot(d, l));
+                tipos.forEach(t => { const s = l.filter(a => a.tipo === t); if (s.length) resumo.push(tot('   ' + t, s)); });
+            });
+            resumo.push(tot('Total Geral', linhas));
+            const wb = X.utils.book_new();
+            const add = (nome, aoa) => { const ws = X.utils.aoa_to_sheet(aoa); ws['!cols'] = aoa[aoa.length > 2 ? 2 : 0].map(() => ({ wch: 20 })); X.utils.book_append_sheet(wb, ws, nome); };
+            add('Tabela Dinâmica', [['Demandas de ' + dia], [], ...resumo]);
+            add('Lançamentos', [['Data', 'Destino', 'Operação', 'Notas', 'Volumes', 'Cubagem'], ...linhas.map(l => [dia, l.destino, l.tipo, l.nf, l.vol, l.cub])]);
+            add('Análise', [['Operação', 'Indicador', 'Lançado', 'Parâmetro', 'Diferença', '% do parâmetro', 'Status'], ...demAnalise(linhas, params).map(a => [a.t, a.nome, a.real, a.meta || '', a.meta ? a.dif : '', a.meta ? Math.round(a.pct * 1000) / 10 + '%' : '', a.status])]);
+            // Injeta a tabela dinâmica nativa do Excel (a biblioteca XLSX não cria sozinha)
+            const zip = await window.JSZip.loadAsync(X.write(wb, { bookType: 'xlsx', type: 'array' }));
+            const H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+            const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+            const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+            const rels = (id, tipo, alvo) => H + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="' + id + '" Type="' + REL + '/' + tipo + '" Target="' + alvo + '"/></Relationships>';
+            const textos = l => '<sharedItems count="' + l.length + '">' + l.map(v => '<s v="' + x(v) + '"/>').join('') + '</sharedItems>';
+            const numeros = c => '<sharedItems containsSemiMixedTypes="0" containsString="0" containsNumber="1" minValue="' + Math.min(...linhas.map(l => l[c])) + '" maxValue="' + Math.max(...linhas.map(l => l[c])) + '"/>';
+            const campos = [['Data', '<sharedItems/>'], ['Destino', textos(destinos)], ['Operação', textos(tipos)], ['Notas', numeros('nf')], ['Volumes', numeros('vol')], ['Cubagem', numeros('cub')]];
+            zip.file('xl/pivotCache/pivotCacheDefinition1.xml', H + '<pivotCacheDefinition ' + NS + ' saveData="0" refreshOnLoad="1"><cacheSource type="worksheet"><worksheetSource ref="A1:F' + (linhas.length + 1) + '" sheet="Lançamentos"/></cacheSource><cacheFields count="6">' + campos.map(([n, s]) => '<cacheField name="' + n + '" numFmtId="0">' + s + '</cacheField>').join('') + '</cacheFields></pivotCacheDefinition>');
+            const eixo = l => '<pivotField axis="axisRow" showAll="0"><items count="' + (l.length + 1) + '">' + l.map((_, i) => '<item x="' + i + '"/>').join('') + '<item t="default"/></items></pivotField>';
+            zip.file('xl/pivotTables/pivotTable1.xml', H + '<pivotTableDefinition ' + NS + ' name="Demandas" cacheId="1" dataCaption="Valores" updatedVersion="6" createdVersion="6" indent="1" outline="1" outlineData="1">'
+                + '<location ref="A3:D' + (resumo.length + 2) + '" firstHeaderRow="0" firstDataRow="1" firstDataCol="1"/><pivotFields count="6"><pivotField showAll="0"/>' + eixo(destinos) + eixo(tipos) + '<pivotField dataField="1" showAll="0"/>'.repeat(3) + '</pivotFields>'
+                + '<rowFields count="2"><field x="1"/><field x="2"/></rowFields><colFields count="1"><field x="-2"/></colFields><colItems count="3"><i><x/></i><i i="1"><x v="1"/></i><i i="2"><x v="2"/></i></colItems>'
+                + '<dataFields count="3"><dataField name="Soma de Notas" fld="3"/><dataField name="Soma de Volumes" fld="4"/><dataField name="Soma de Cubagem" fld="5"/></dataFields><pivotTableStyleInfo name="PivotStyleMedium2" showRowHeaders="1" showColHeaders="1"/></pivotTableDefinition>');
+            zip.file('xl/pivotTables/_rels/pivotTable1.xml.rels', rels('rId1', 'pivotCacheDefinition', '../pivotCache/pivotCacheDefinition1.xml'));
+            zip.file('xl/worksheets/_rels/sheet1.xml.rels', rels('rId1', 'pivotTable', '../pivotTables/pivotTable1.xml'));
+            const troca = async (p, de, para) => zip.file(p, (await zip.file(p).async('string')).replace(de, para + de));
+            await troca('xl/workbook.xml', '</workbook>', '<pivotCaches><pivotCache xmlns:r="' + REL + '" cacheId="1" r:id="rIdPC1"/></pivotCaches>');
+            await troca('xl/_rels/workbook.xml.rels', '</Relationships>', '<Relationship Id="rIdPC1" Type="' + REL + '/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/>');
+            const CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+            await troca('[Content_Types].xml', '</Types>', ['pivotCache/pivotCacheDefinition1.xml|pivotCacheDefinition', 'pivotTables/pivotTable1.xml|pivotTable'].map(s => { const [p, t] = s.split('|'); return '<Override PartName="/xl/' + p + '" ContentType="' + CT + t + '+xml"/>'; }).join(''));
+            return zip;
+        }
+
+        function DemandasOperacoes({ db, dataInicial }) {
+            const [data, setData] = React.useState(dataInicial);
+            const [linhas, setLinhas] = React.useState([]);
+            const [grupos, setGrupos] = React.useState({});
+            const [sabado, setSabado] = React.useState({});
+            const semana = new Date(data + 'T12:00:00').getDay();
+            const grupo = semana === 6 ? 'sab' : semana === 5 || semana === 0 ? 'sexdom' : 'segqui';
+            const params = (grupo === 'sab' ? sabado : grupos[grupo]) || {};
+            const [form, setForm] = React.useState({ destino: '', tipo: 'TS', nf: '', vol: '', cub: '' });
+            const [pronto, setPronto] = React.useState('');
+            const [msg, setMsg] = React.useState('');
+            const ler = async id => db ? await db.getConfig(id) : JSON.parse(localStorage.getItem(id) || 'null');
+            const gravar = async (id, v) => {
+                try { if (db) await db.setConfig(id, v); else localStorage.setItem(id, JSON.stringify({ ...JSON.parse(localStorage.getItem(id) || '{}'), ...v })); setMsg('✅ Salvo'); return true; }
+                catch (e) { setMsg('❌ Não foi possível salvar: ' + e.message); return false; }
+            };
+            React.useEffect(() => {
+                let vivo = true; setPronto(''); setLinhas([]); setMsg('');
+                (async () => {
+                    try {
+                        const [d, p] = await Promise.all([ler('demandas_' + data), ler('demandas_parametros')]);
+                        if (vivo) { setLinhas((d && d.linhas) || []); setSabado((d && d.params) || {});
+                            // parâmetros salvos na versão anterior passam a valer como segunda a quinta
+                            const g = p || {}; setGrupos(g.segqui || !(g.TS || g.CROSS || g.TZ) ? g : { ...g, segqui: { TS: g.TS, CROSS: g.CROSS, TZ: g.TZ } }); setPronto(data); }
+                    } catch (e) { if (vivo) setMsg('❌ Erro ao carregar: ' + e.message); }
+                })();
+                return () => { vivo = false; };
+            }, [data, db]);
+            const ok = pronto === data;
+            const salvarLinhas = async novas => { const ant = linhas; setLinhas(novas); if (!(await gravar('demandas_' + data, { linhas: novas }))) setLinhas(ant); };
+            const lancar = () => {
+                const l = { id: Date.now(), destino: form.destino.trim().toUpperCase(), tipo: form.tipo, nf: demNum(form.nf), vol: demNum(form.vol), cub: demNum(form.cub) };
+                if (!l.destino || !(l.nf || l.vol || l.cub)) { setMsg('⚠️ Informe o destino e ao menos uma quantidade.'); return; }
+                salvarLinhas([...linhas, l]);
+                setForm({ destino: '', tipo: form.tipo, nf: '', vol: '', cub: '' });
+            };
+            const baixar = async () => {
+                try {
+                    const zip = await demExcel(data, linhas, params);
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(await zip.generateAsync({ type: 'blob' }));
+                    a.download = 'Demandas_Operacoes_' + data + '.xlsx'; a.click();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+                } catch (e) { setMsg('❌ Erro ao gerar Excel: ' + e.message); }
+            };
+            const inp = 'border border-gray-300 rounded-lg px-3 py-2 w-full';
+            const btn = 'px-4 py-2 rounded-xl font-bold text-white disabled:opacity-40';
+            const azul = { background: '#04234a' };
+            const analise = demAnalise(linhas, params);
+            const tabela = (cab, corpo) => <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr className="border-b-2">{cab.map((c, i) => <th key={i} className="p-2">{c}</th>)}</tr></thead><tbody>{corpo}</tbody></table></div>;
+            return (
+                <div className="space-y-6">
+                    <div className="flex flex-wrap gap-3 items-end justify-between">
+                        <h2 className="text-2xl font-bold">📑 Demandas Operações</h2>
+                        <label className="text-sm font-bold">Dia <input type="date" className={inp} value={data} onChange={e => e.target.value && setData(e.target.value)} /></label>
+                        <button type="button" className={btn} style={{ background: '#047857' }} disabled={!ok || !linhas.length} onClick={baixar}>📥 Baixar Excel</button>
+                    </div>
+                    {[['segqui', 'Segunda a quinta'], ['sexdom', 'Sexta e domingo'], ['sab', 'Sábado ' + data.split('-').reverse().join('/') + ' (vale só para esta data)']].filter(([g]) => g !== 'sab' || grupo === 'sab').map(([g, titulo]) => {
+                        const valores = (g === 'sab' ? sabado : grupos[g]) || {};
+                        const mudar = v => g === 'sab' ? setSabado(v) : setGrupos({ ...grupos, [g]: v });
+                        return (
+                            <div key={g} className="border rounded-xl p-4" style={g === grupo ? { borderColor: '#04234a', borderWidth: 2 } : null}>
+                                <h3 className="font-bold mb-2">Parâmetros máximos: {titulo}{g === grupo && ' ✔ em uso no dia escolhido'}</h3>
+                                {tabela(['Operação', ...DEM_CAMPOS.map(c => c[1])], DEM_TIPOS.map(t => (
+                                    <tr key={t}><td className="p-2 font-bold">{t}</td>{DEM_CAMPOS.map(([c]) => (
+                                        <td key={c} className="p-1"><input className={inp} inputMode="decimal" value={(valores[t] || {})[c] || ''} onChange={e => mudar({ ...valores, [t]: { ...valores[t], [c]: e.target.value } })} /></td>
+                                    ))}</tr>
+                                )))}
+                                <button type="button" className={btn + ' mt-2'} style={azul} disabled={!ok} onClick={() => g === 'sab' ? gravar('demandas_' + data, { params: sabado }) : gravar('demandas_parametros', { [g]: valores })}>Salvar parâmetros</button>
+                            </div>
+                        );
+                    })}
+                    <div className="border rounded-xl p-4">
+                        <h3 className="font-bold mb-2">Lançar demanda</h3>
+                        <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+                            <input className={inp} placeholder="Destino" value={form.destino} onChange={e => setForm({ ...form, destino: e.target.value })} />
+                            <select className={inp} value={form.tipo} onChange={e => setForm({ ...form, tipo: e.target.value })}>{DEM_TIPOS.map(t => <option key={t}>{t}</option>)}</select>
+                            {DEM_CAMPOS.map(([c, n]) => <input key={c} className={inp} placeholder={n} inputMode="decimal" value={form[c]} onChange={e => setForm({ ...form, [c]: e.target.value })} />)}
+                            <button type="button" className={btn} style={azul} disabled={!ok} onClick={lancar}>Lançar</button>
+                        </div>
+                        <div className="text-sm font-semibold mt-2" role="status">{ok ? msg : msg || '⏳ Carregando...'}</div>
+                    </div>
+                    <div>
+                        <h3 className="font-bold mb-2">Análise do dia</h3>
+                        {tabela(['Operação', 'Indicador', 'Lançado', 'Parâmetro', 'Situação'], analise.map(a => (
+                            <tr key={a.t + a.nome} className="border-b" style={{ background: a.status === 'Passando' ? '#fee2e2' : a.status === 'Dentro' ? '#d1fae5' : 'transparent' }}>
+                                <td className="p-2 font-bold">{a.t}</td><td className="p-2">{a.nome}</td><td className="p-2">{demFmt(a.real)}</td><td className="p-2">{a.meta ? demFmt(a.meta) : '-'}</td>
+                                <td className="p-2 font-semibold">{!a.meta ? 'Sem parâmetro' : a.dif > 0 ? `🔴 Passando ${demFmt(a.dif)} (${demFmt(a.pct * 100)}%)` : `🟢 Dentro, saldo ${demFmt(-a.dif)} (${demFmt(a.pct * 100)}%)`}</td>
+                            </tr>
+                        )))}
+                    </div>
+                    <div>
+                        <h3 className="font-bold mb-2">Lançamentos por destino</h3>
+                        {!linhas.length ? <p className="text-gray-500">Nenhum lançamento neste dia.</p> : tabela(['Destino', 'Operação', ...DEM_CAMPOS.map(c => c[1]), ''], [...linhas].sort((a, b) => a.destino.localeCompare(b.destino)).map(l => (
+                            <tr key={l.id} className="border-b">
+                                <td className="p-2">{l.destino}</td><td className="p-2">{l.tipo}</td>{DEM_CAMPOS.map(([c]) => <td key={c} className="p-2">{demFmt(l[c])}</td>)}
+                                <td className="p-2"><button type="button" className="text-red-600 font-bold" onClick={() => window.confirm('Excluir o lançamento de ' + l.destino + '?') && salvarLinhas(linhas.filter(a => a.id !== l.id))}>Excluir</button></td>
+                            </tr>
+                        )))}
+                    </div>
                 </div>
             );
         }
