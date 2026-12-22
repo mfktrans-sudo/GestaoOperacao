@@ -4856,7 +4856,25 @@ if(/[?&]_v=\d+/.test(location.search)){
         }
 
         // ========== APRESENTAÇÃO EXECUTIVA (geração + exportação PPTX/PDF/XLSX) ==========
-        function ApresentacaoExecutivaModal({ onClose, periodo, kpi, porOperacao, evolucao, porSemana, porMes, nomeMes, resumoExecutivo, fmtN, fmtFull, fmtD }) {
+        const carrosPorMes = (ops, normalizarNome) => {
+            const meses = new Set(), mapa = {}, totMes = {}; let total = 0;
+            (ops || []).forEach(o => {
+                const op = normalizarNome((o.operacao || '').trim()) || 'Sem operação';
+                const m = o.data ? String(o.data).slice(0,7) : 'sem';
+                meses.add(m);
+                if (!mapa[op]) mapa[op] = { op, total: 0, m: {} };
+                mapa[op].m[m] = (mapa[op].m[m] || 0) + 1;
+                mapa[op].total++;
+                totMes[m] = (totMes[m] || 0) + 1;
+                total++;
+            });
+            const NOMES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+            const rotulo = k => k === 'sem' ? 'Sem data' : NOMES[Number(k.slice(5,7)) - 1] + '/' + k.slice(2,4);
+            const linhas = Object.values(mapa).sort((a,b) => b.total - a.total || a.op.localeCompare(b.op));
+            return { cols: [...meses].sort(), linhas, totMes, total, rotulo };
+        };
+
+        function ApresentacaoExecutivaModal({ onClose, periodo, kpi, porOperacao, evolucao, porSemana, porMes, nomeMes, resumoExecutivo, fmtN, fmtFull, fmtD, opsCarros, normalizarNome }) {
             const { useState, useEffect, useRef, useMemo } = React;
             const [exportando, setExportando] = useState(null); // null | 'pptx' | 'pdf' | 'xlsx'
             const [erroExport, setErroExport] = useState('');
@@ -4884,6 +4902,14 @@ if(/[?&]_v=\d+/.test(location.search)){
             })), [porOperacao, totalVol]);
 
             const topRanking = ranking.slice(0,8);
+
+            const carros = useMemo(() => carrosPorMes(opsCarros, normalizarNome), [opsCarros]);
+            const POR_SLIDE = 13;
+            const paginas = [];
+            for (let i = 0; i < carros.linhas.length; i += POR_SLIDE) paginas.push(carros.linhas.slice(i, i + POR_SLIDE));
+            const maxMes = Math.max(1, ...Object.values(carros.totMes));
+            const mesTop = [...carros.cols].sort((a,b) => carros.totMes[b] - carros.totMes[a])[0];
+            const celCarro = { padding:'4px 6px', textAlign:'center', borderBottom:'1px solid #e2e8f0', lineHeight:'18px' };
 
             // ══ Gráficos (Chart.js) — criados uma vez, todos os slides visíveis simultaneamente ══
             useEffect(() => {
@@ -5018,6 +5044,13 @@ if(/[?&]_v=\d+/.test(location.search)){
                         'Variação %': m.variacao === null ? '' : +m.variacao.toFixed(1)
                     })));
                     XLSX.utils.book_append_sheet(wb, wsMensal, 'Mensal');
+
+                    const wsCarros = XLSX.utils.aoa_to_sheet([
+                        ['Operação', ...carros.cols.map(carros.rotulo), 'Total geral'],
+                        ...carros.linhas.map(l => [l.op, ...carros.cols.map(c => l.m[c] || 0), l.total]),
+                        ['Total geral', ...carros.cols.map(c => carros.totMes[c]), carros.total]
+                    ]);
+                    XLSX.utils.book_append_sheet(wb, wsCarros, 'Carros por Mês');
 
                     XLSX.writeFile(wb, `Apresentacao_Executiva_${periodo.ini}_a_${periodo.fim}.xlsx`);
                 } catch (e) {
@@ -5181,8 +5214,57 @@ if(/[?&]_v=\d+/.test(location.search)){
                             </ul>
                         </div>
 
+                        {/* Slides — Carros por mês */}
+                        {carros.total > 0 && (
+                        <div ref={setRef(9)} style={slideStyle}>
+                            <div style={tituloStyle}>Quantidade de Carros por Mês</div>
+                            <div style={{display:'flex',gap:14,marginBottom:24}}>
+                                {kpiBox('Total de Carros', fmtN(carros.total), PURPLE)}
+                                {kpiBox('Mês com Mais Carros', carros.rotulo(mesTop) + ' · ' + carros.totMes[mesTop], BLUE)}
+                                {kpiBox('Média por Mês', fmtN(carros.total / carros.cols.length), GREEN)}
+                            </div>
+                            <div style={{display:'flex',alignItems:'flex-end',gap:12,height:270}}>
+                                {carros.cols.map(c => (
+                                    <div key={c} style={{flex:1,textAlign:'center'}}>
+                                        <div style={{fontSize:14,fontWeight:800,color:DARKBLUE,marginBottom:4}}>{carros.totMes[c]}</div>
+                                        <div style={{height:Math.round(carros.totMes[c] / maxMes * 220),background:BLUE,borderRadius:'6px 6px 0 0'}}></div>
+                                        <div style={{fontSize:11,color:'#64748b',marginTop:6}}>{carros.rotulo(c)}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                        )}
+                        {paginas.map((pg, p) => (
+                        <div key={p} ref={setRef(10 + p)} style={slideStyle}>
+                            <div style={tituloStyle}>Carros por Mês e Operação{paginas.length > 1 ? ' (' + (p+1) + '/' + paginas.length + ')' : ''}</div>
+                            <table style={{width:'100%',borderCollapse:'collapse',fontSize:12,color:'#1f2937'}}>
+                                <thead><tr style={{background:DARKBLUE,color:'#fff'}}>
+                                    <th style={{...celCarro,textAlign:'left'}}>Operação</th>
+                                    {carros.cols.map(c => <th key={c} style={celCarro}>{carros.rotulo(c)}</th>)}
+                                    <th style={celCarro}>Total geral</th>
+                                </tr></thead>
+                                <tbody>
+                                    {pg.map((l,i) => (
+                                        <tr key={l.op} style={{background:i%2===0?'#fff':'#f8fafc'}}>
+                                            <td style={{...celCarro,textAlign:'left',fontWeight:700}}>{l.op}</td>
+                                            {carros.cols.map(c => <td key={c} style={celCarro}>{l.m[c] || '—'}</td>)}
+                                            <td style={{...celCarro,fontWeight:800,color:PURPLE}}>{l.total}</td>
+                                        </tr>
+                                    ))}
+                                    {p === paginas.length - 1 && (
+                                        <tr style={{background:'#eef2ff',fontWeight:800,color:DARKBLUE}}>
+                                            <td style={{...celCarro,textAlign:'left'}}>Total geral</td>
+                                            {carros.cols.map(c => <td key={c} style={celCarro}>{carros.totMes[c]}</td>)}
+                                            <td style={celCarro}>{carros.total}</td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                        ))}
+
                         {/* Slide 10 — Conclusão */}
-                        <div ref={setRef(9)} style={{...slideStyle, display:'flex', flexDirection:'column', justifyContent:'center'}}>
+                        <div ref={setRef(10 + paginas.length)} style={{...slideStyle, display:'flex', flexDirection:'column', justifyContent:'center'}}>
                             <div style={tituloStyle}>Conclusão</div>
                             <p style={{fontSize:16,lineHeight:1.9,color:'#1f2937'}}>
                                 A operação apresentou desempenho consolidado de <strong>{fmtN(totalVol)}</strong> unidades no período de <strong>{fmtFull(periodo.ini)}</strong> a <strong>{fmtFull(periodo.fim)}</strong>,
@@ -6973,6 +7055,8 @@ if(/[?&]_v=\d+/.test(location.search)){
                         fmtN={fmtN}
                         fmtFull={fmtFull}
                         fmtD={fmtD}
+                        opsCarros={opsFiltradas}
+                        normalizarNome={normalizarNome}
                     />
                 )}
 
