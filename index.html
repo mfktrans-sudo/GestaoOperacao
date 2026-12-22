@@ -5748,6 +5748,55 @@ if(/[?&]_v=\d+/.test(location.search)){
                             {visao === 'distribuicao' ? 'Vermelho: faixa totalmente acima do limite · Laranja: faixa que cruza o limite.' : visao === 'diaria' ? 'Linha laranja pontilhada = limite aceitável.' : 'Barras vermelhas = acima do limite (' + lim + ' min). Passe o mouse para ver quantidade de cargas, média e pico.'}
                         </div>
 
+                        {visao === 'operacao' && (() => {
+                            const meses = new Set(), mapa = {}, totMes = {}; let total = 0;
+                            (opsFiltradas || []).forEach(o => {
+                                const op = normalizarNome((o.operacao || '').trim()) || 'Sem operação';
+                                const m = o.data ? String(o.data).slice(0,7) : 'sem';
+                                meses.add(m);
+                                if (!mapa[op]) mapa[op] = { op, total: 0, m: {} };
+                                mapa[op].m[m] = (mapa[op].m[m] || 0) + 1;
+                                mapa[op].total++;
+                                totMes[m] = (totMes[m] || 0) + 1;
+                                total++;
+                            });
+                            const cols = [...meses].sort();
+                            const NOMES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+                            const rotulo = k => k === 'sem' ? 'Sem data' : NOMES[Number(k.slice(5,7)) - 1] + '/' + k.slice(2,4);
+                            const linhas = Object.values(mapa).sort((a,b) => b.total - a.total || a.op.localeCompare(b.op));
+                            const num = { ...td, textAlign: 'center' };
+                            const tot = { ...num, fontWeight: 800, color: '#4c1d95', background: '#faf5ff' };
+                            return (
+                                <div style={{marginTop:14}}>
+                                    <div style={{fontSize:12,fontWeight:800,color:PURPLE,textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:8}}>🚛 Quantidade de carros por mês e operação</div>
+                                    <div style={{overflowX:'auto',border:'1px solid #ede9fe',borderRadius:10}}>
+                                        <table style={{width:'100%',borderCollapse:'collapse'}}>
+                                            <thead><tr>
+                                                <th style={th}>Operação</th>
+                                                {cols.map(c => <th key={c} style={{...th,textAlign:'center'}}>{rotulo(c)}</th>)}
+                                                <th style={{...th,textAlign:'center'}}>Total geral</th>
+                                            </tr></thead>
+                                            <tbody>
+                                                {linhas.map(l => (
+                                                    <tr key={l.op}>
+                                                        <td style={{...td,fontWeight:700,whiteSpace:'nowrap'}}>{l.op}</td>
+                                                        {cols.map(c => <td key={c} style={num}>{l.m[c] || '—'}</td>)}
+                                                        <td style={tot}>{l.total}</td>
+                                                    </tr>
+                                                ))}
+                                                <tr>
+                                                    <td style={{...tot,textAlign:'left'}}>Total geral</td>
+                                                    {cols.map(c => <td key={c} style={tot}>{totMes[c]}</td>)}
+                                                    <td style={tot}>{total}</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div style={{fontSize:10,color:'#9ca3af',marginTop:6}}>Conta todos os carros do filtro, inclusive os sem horário de romaneio (que não entram no gráfico de tempo).</div>
+                                </div>
+                            );
+                        })()}
+
                         <div style={{marginTop:18,background:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:12,padding:'14px 16px'}}>
                             <div style={{fontSize:12,fontWeight:800,color:'#334155',textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:8}}>🧠 Diagnóstico automático — onde estão os gaps</div>
                             <div style={{display:'flex',flexDirection:'column',gap:7}}>
